@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://volumetric.local/contracts/vision-transcription.schema.json",
+  "title": "VoluMetricVisionTranscription",
+  "description": "Contrato estrito de Structured Outputs para a camada de visão computacional (Gemini 3 Flash) ao cruzar Imagem 1 (Estrutura) e Imagem 2 (Execução/Ciclos).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["metadata", "exercises"],
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "detected_student_name",
+        "detected_student_code",
+        "workout_split",
+        "cycle_detected",
+        "confidence_notes"
+      ],
+      "properties": {
+        "detected_student_name": {
+          "type": ["string", "null"],
+          "description": "Nome do aluno identificado na captura, se visível."
+        },
+        "detected_student_code": {
+          "type": ["string", "null"],
+          "description": "Código do aluno identificado na captura, se visível."
+        },
+        "workout_split": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Parcela ou identificador do treino (ex: 'Parcela C', 'Treino A')."
+        },
+        "cycle_detected": {
+          "type": "string",
+          "description": "Ciclo ou padrão aplicado na extração (ex: 'Ciclo 5 (3x12) / Cabeçalho 3x12')."
+        },
+        "confidence_notes": {
+          "type": "string",
+          "description": "Observações sobre cruzamento entre Imagem 1 e Imagem 2 ou campos ambíguos."
+        }
+      }
+    },
+    "exercises": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sequence",
+          "name",
+          "equipment",
+          "type",
+          "sets",
+          "reps",
+          "load_kg",
+          "suggested_muscle_group",
+          "include_in_volume",
+          "notes"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Ordem sequencial do exercício conforme exibido na ficha."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Nome principal combinado com apelido quando aplicável (ex: 'SUPINO INCLINADO')."
+          },
+          "equipment": {
+            "type": ["string", "null"],
+            "description": "Equipamento associado ou null quando ausente."
+          },
+          "type": {
+            "type": "string",
+            "enum": ["Principal", "Aquecimento", "Cárdio", "Desaquecimento"],
+            "description": "Classificação padronizada do exercício."
+          },
+          "sets": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Quantidade de séries prescritas."
+          },
+          "reps": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Repetições por série."
+          },
+          "load_kg": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "description": "Carga em quilogramas ou null quando não informada ou igual a zero."
+          },
+          "suggested_muscle_group": {
+            "type": "string",
+            "enum": [
+              "Quadríceps",
+              "Posteriores",
+              "Glúteos",
+              "Adutores / Abdutores",
+              "Panturrilhas",
+              "Peitoral",
+              "Dorsais",
+              "Ombros",
+              "Bíceps",
+              "Tríceps",
+              "Core / Abdômen",
+              "Cárdio / Mobilidade"
+            ],
+            "description": "Sugestão preliminar dentro da taxonomia canônica de 12 segmentos musculares."
+          },
+          "include_in_volume": {
+            "type": "boolean",
+            "description": "Sugestão inicial de contabilização no volume conforme tipo e regra."
+          },
+          "notes": {
+            "type": ["string", "null"],
+            "description": "Observações técnicas da execução, pegada ou ajustes visíveis na tela."
+          }
+        }
+      }
+    }
+  }
+}

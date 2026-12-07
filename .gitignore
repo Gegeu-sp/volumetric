@@ -1,0 +1,21 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+coverage/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local dev storage & embedded DB
+.local-uploads/
+.local-db/
+.local-db-smoke/
+
+# Logs & OS artifacts
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
