@@ -1,17 +1,21 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
+  calculateExerciseTotalVolume,
   calculateWorkoutMetrics,
   normalizeLoadKg,
   type CreateWorkoutSessionInput,
+  type ExerciseCycleEntry,
   type ExerciseType,
   type MuscleGroup,
+  type WorkoutCycleDefinition,
   type WorkoutMetrics,
 } from '@volumetric/shared';
 import { DatabaseService } from '../database/database.service';
 import {
   exerciseMuscleMappings,
   students,
+  workoutExerciseCycles,
   workoutExercises,
   workoutSessions,
 } from '../database/schema';
@@ -31,6 +35,7 @@ export interface WorkoutExerciseDto {
   loadKg: number | null;
   totalReps: number;
   tonnageKg: number;
+  cycles?: ExerciseCycleEntry[];
 }
 
 export interface WorkoutSessionSummaryDto {
@@ -43,6 +48,7 @@ export interface WorkoutSessionSummaryDto {
   totalReps: number;
   totalTonnage: number;
   muscleGroupCount: number;
+  cycleCount: number;
   createdAt: string;
 }
 
@@ -50,6 +56,7 @@ export interface WorkoutSessionDetailDto extends WorkoutSessionSummaryDto {
   student: StudentSummaryDto;
   structureImageUrl: string | null;
   executionImageUrl: string | null;
+  cycles?: WorkoutCycleDefinition[];
   exercises: WorkoutExerciseDto[];
   metrics: WorkoutMetrics;
 }
@@ -104,6 +111,7 @@ export class SessionsService {
       totalReps: s.totalReps,
       totalTonnage: Number(s.totalTonnage),
       muscleGroupCount: countMap.get(s.id) ?? 0,
+      cycleCount: s.cycleCount ?? 1,
       createdAt: s.createdAt.toISOString(),
     }));
   }
@@ -134,9 +142,19 @@ export class SessionsService {
       sets: Math.max(0, Math.trunc(ex.sets)),
       repsPerSet: Math.max(0, Math.trunc(ex.repsPerSet)),
       loadKg: normalizeLoadKg(ex.loadKg),
+      cycles: ex.cycles?.map((c) => ({
+        cycleNumber: c.cycleNumber,
+        cycleLabel: c.cycleLabel ?? null,
+        sets: Math.max(0, Math.trunc(c.sets)),
+        repsPerSet: Math.max(0, Math.trunc(c.repsPerSet)),
+        loadKg: normalizeLoadKg(c.loadKg),
+      })),
     }));
 
-    const metrics = calculateWorkoutMetrics(normalizedExercises);
+    const sessionCycles =
+      input.cycles && input.cycles.length > 0 ? input.cycles : undefined;
+    const metrics = calculateWorkoutMetrics(normalizedExercises, sessionCycles);
+    const activeCycleCount = metrics.cycleCount ?? 1;
 
     const createdSessionId = await this.dbService.db.transaction(async (tx) => {
       const [insertedSession] = await tx
@@ -152,23 +170,46 @@ export class SessionsService {
           totalSets: metrics.totalSets,
           totalReps: metrics.totalReps,
           totalTonnage: metrics.totalTonnage.toFixed(2),
+          cycleCount: activeCycleCount,
+          cyclesJson: sessionCycles ?? null,
         })
         .returning({ id: workoutSessions.id });
 
-      await tx.insert(workoutExercises).values(
-        normalizedExercises.map((ex) => ({
-          sessionId: insertedSession.id,
-          sequenceOrder: ex.sequenceOrder,
-          exerciseName: ex.exerciseName,
-          equipment: ex.equipment,
-          exerciseType: ex.exerciseType,
-          muscleGroup: ex.muscleGroup,
-          includeInVolume: ex.includeInVolume,
-          sets: ex.sets,
-          repsPerSet: ex.repsPerSet,
-          loadKg: ex.loadKg !== null ? ex.loadKg.toFixed(2) : null,
-        })),
-      );
+      const insertedExercises = await tx
+        .insert(workoutExercises)
+        .values(
+          normalizedExercises.map((ex) => ({
+            sessionId: insertedSession.id,
+            sequenceOrder: ex.sequenceOrder,
+            exerciseName: ex.exerciseName,
+            equipment: ex.equipment,
+            exerciseType: ex.exerciseType,
+            muscleGroup: ex.muscleGroup,
+            includeInVolume: ex.includeInVolume,
+            sets: ex.sets,
+            repsPerSet: ex.repsPerSet,
+            loadKg: ex.loadKg !== null ? ex.loadKg.toFixed(2) : null,
+          })),
+        )
+        .returning({ id: workoutExercises.id });
+
+      const cycleRows = normalizedExercises.flatMap((ex, idx) => {
+        if (!ex.cycles || ex.cycles.length === 0) return [];
+        const exerciseId = insertedExercises[idx]?.id;
+        if (!exerciseId) return [];
+        return ex.cycles.map((c) => ({
+          exerciseId,
+          cycleNumber: c.cycleNumber,
+          cycleLabel: c.cycleLabel ?? null,
+          sets: c.sets,
+          repsPerSet: c.repsPerSet,
+          loadKg: c.loadKg !== null && c.loadKg !== undefined ? c.loadKg.toFixed(2) : null,
+        }));
+      });
+
+      if (cycleRows.length > 0) {
+        await tx.insert(workoutExerciseCycles).values(cycleRows);
+      }
 
       if (input.learnMappings) {
         for (const ex of normalizedExercises) {
@@ -239,22 +280,63 @@ export class SessionsService {
       .where(eq(workoutExercises.sessionId, sessionId))
       .orderBy(asc(workoutExercises.sequenceOrder));
 
-    const exercises: WorkoutExerciseDto[] = exerciseRows.map((row) => ({
-      id: row.id,
-      sequenceOrder: row.sequenceOrder,
-      exerciseName: row.exerciseName,
-      equipment: row.equipment ?? null,
-      exerciseType: row.exerciseType as ExerciseType,
-      muscleGroup: row.muscleGroup as MuscleGroup,
-      includeInVolume: row.includeInVolume,
-      sets: row.sets,
-      repsPerSet: row.repsPerSet,
-      loadKg: row.loadKg !== null ? Number(row.loadKg) : null,
-      totalReps: Number(row.totalReps ?? 0),
-      tonnageKg: Number(row.tonnageKg ?? 0),
-    }));
+    const exerciseIds = exerciseRows.map((r) => r.id);
+    const cycleRowsByExercise = new Map<string, ExerciseCycleEntry[]>();
+    if (exerciseIds.length > 0) {
+      const cycleRows = await this.dbService.db
+        .select()
+        .from(workoutExerciseCycles)
+        .where(inArray(workoutExerciseCycles.exerciseId, exerciseIds))
+        .orderBy(asc(workoutExerciseCycles.cycleNumber));
 
-    const metrics = calculateWorkoutMetrics(exercises);
+      for (const c of cycleRows) {
+        const list = cycleRowsByExercise.get(c.exerciseId) ?? [];
+        list.push({
+          cycleNumber: c.cycleNumber,
+          cycleLabel: c.cycleLabel ?? null,
+          sets: c.sets,
+          repsPerSet: c.repsPerSet,
+          loadKg: c.loadKg !== null ? Number(c.loadKg) : null,
+        });
+        cycleRowsByExercise.set(c.exerciseId, list);
+      }
+    }
+
+    const storedCycles = sessionRow.cyclesJson ?? undefined;
+
+    const exercises: WorkoutExerciseDto[] = exerciseRows.map((row) => {
+      const exCycles = cycleRowsByExercise.get(row.id);
+      const hasCycles = Boolean(exCycles && exCycles.length > 0);
+      const volume = hasCycles
+        ? calculateExerciseTotalVolume(
+            {
+              sets: row.sets,
+              repsPerSet: row.repsPerSet,
+              loadKg: row.loadKg !== null ? Number(row.loadKg) : null,
+              cycles: exCycles,
+            },
+            storedCycles,
+          )
+        : null;
+
+      return {
+        id: row.id,
+        sequenceOrder: row.sequenceOrder,
+        exerciseName: row.exerciseName,
+        equipment: row.equipment ?? null,
+        exerciseType: row.exerciseType as ExerciseType,
+        muscleGroup: row.muscleGroup as MuscleGroup,
+        includeInVolume: row.includeInVolume,
+        sets: volume ? volume.totalSets : row.sets,
+        repsPerSet: row.repsPerSet,
+        loadKg: row.loadKg !== null ? Number(row.loadKg) : null,
+        totalReps: volume ? volume.totalReps : Number(row.totalReps ?? 0),
+        tonnageKg: volume ? volume.tonnageKg : Number(row.tonnageKg ?? 0),
+        ...(hasCycles ? { cycles: exCycles } : {}),
+      };
+    });
+
+    const metrics = calculateWorkoutMetrics(exercises, storedCycles);
 
     const [structureImageUrl, executionImageUrl] = await Promise.all([
       this.storageService.createPresignedReadUrl(sessionRow.structureImageUrl),
@@ -271,6 +353,7 @@ export class SessionsService {
       totalReps: sessionRow.totalReps,
       totalTonnage: Number(sessionRow.totalTonnage),
       muscleGroupCount: metrics.muscleGroups.length,
+      cycleCount: sessionRow.cycleCount ?? metrics.cycleCount ?? 1,
       createdAt: sessionRow.createdAt.toISOString(),
       student: {
         id: studentRow.id,
@@ -283,6 +366,7 @@ export class SessionsService {
       },
       structureImageUrl,
       executionImageUrl,
+      ...(storedCycles ? { cycles: storedCycles } : {}),
       exercises,
       metrics,
     };

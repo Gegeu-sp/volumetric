@@ -25,6 +25,7 @@ export const EXERCISE_TYPES = [
 export type ExerciseType = (typeof EXERCISE_TYPES)[number];
 
 export const CYCLE_RULES = [
+  'all',
   'header',
   'ciclo1',
   'ciclo2',
@@ -79,6 +80,10 @@ export const DEFAULT_MAPPINGS: readonly MappingRule[] = [
   { exerciseKeyword: 'ADUÇÃO DO QUADRIL', muscleGroup: 'Adutores / Abdutores', defaultIncludeInVolume: true },
   { exerciseKeyword: 'ABDUÇÃO', muscleGroup: 'Adutores / Abdutores', defaultIncludeInVolume: true },
   { exerciseKeyword: 'INNER THIGH', muscleGroup: 'Adutores / Abdutores', defaultIncludeInVolume: true },
+  { exerciseKeyword: 'OUTER THIGH', muscleGroup: 'Adutores / Abdutores', defaultIncludeInVolume: true },
+  { exerciseKeyword: 'FLEXÃO PLANTAR', muscleGroup: 'Panturrilhas', defaultIncludeInVolume: true },
+  { exerciseKeyword: 'CALF EXTENSION', muscleGroup: 'Panturrilhas', defaultIncludeInVolume: true },
+  { exerciseKeyword: 'PANTURRILHA', muscleGroup: 'Panturrilhas', defaultIncludeInVolume: true },
   { exerciseKeyword: 'DESENVOLVIMENTO', muscleGroup: 'Ombros', defaultIncludeInVolume: true },
   { exerciseKeyword: 'SHOULDER PRESS', muscleGroup: 'Ombros', defaultIncludeInVolume: true },
   { exerciseKeyword: 'ELEVAÇÃO LATERAL', muscleGroup: 'Ombros', defaultIncludeInVolume: true },
@@ -89,11 +94,18 @@ export const DEFAULT_MAPPINGS: readonly MappingRule[] = [
   { exerciseKeyword: 'GLÚTEO', muscleGroup: 'Glúteos', defaultIncludeInVolume: true },
   { exerciseKeyword: 'ROSCA', muscleGroup: 'Bíceps', defaultIncludeInVolume: true },
   { exerciseKeyword: 'TRÍCEPS', muscleGroup: 'Tríceps', defaultIncludeInVolume: true },
+  { exerciseKeyword: 'EXTENSÃO DOS COTOVELOS', muscleGroup: 'Tríceps', defaultIncludeInVolume: true },
+  { exerciseKeyword: 'TRÍCEPS PUSH DOWN', muscleGroup: 'Tríceps', defaultIncludeInVolume: true },
   { exerciseKeyword: 'ABDOMINAL', muscleGroup: 'Core / Abdômen', defaultIncludeInVolume: true },
   { exerciseKeyword: 'PRANCHA', muscleGroup: 'Core / Abdômen', defaultIncludeInVolume: true },
+  { exerciseKeyword: 'ROTAÇÃO DO TRONCO', muscleGroup: 'Core / Abdômen', defaultIncludeInVolume: true },
+  { exerciseKeyword: 'OBLÍQUO', muscleGroup: 'Core / Abdômen', defaultIncludeInVolume: true },
   { exerciseKeyword: 'CAMINHAR', muscleGroup: 'Cárdio / Mobilidade', defaultIncludeInVolume: false },
   { exerciseKeyword: 'ALONGAMENTO', muscleGroup: 'Cárdio / Mobilidade', defaultIncludeInVolume: false },
   { exerciseKeyword: 'MOBILIDADE', muscleGroup: 'Cárdio / Mobilidade', defaultIncludeInVolume: false },
+  { exerciseKeyword: 'CIRCUNDUÇÃO', muscleGroup: 'Cárdio / Mobilidade', defaultIncludeInVolume: false },
+  { exerciseKeyword: 'ADUÇÃO DAS ESCÁPULAS', muscleGroup: 'Cárdio / Mobilidade', defaultIncludeInVolume: false },
+  { exerciseKeyword: 'RETRAÇÃO ESCAPULAR', muscleGroup: 'Cárdio / Mobilidade', defaultIncludeInVolume: false },
 ];
 
 export const SEED_STUDENT = {
@@ -103,6 +115,7 @@ export const SEED_STUDENT = {
 } as const;
 
 export const CYCLE_DEMO_MAP: Record<CycleRule, { sets: number; reps: number; label: string }> = {
+  all: { sets: 3, reps: 12, label: 'Todos os Ciclos (Ciclos 1–4)' },
   header: { sets: 3, reps: 12, label: 'Padrão Cabeçalho (3x12)' },
   ciclo1: { sets: 3, reps: 8, label: 'Ciclo 1 (3x8)' },
   ciclo2: { sets: 3, reps: 10, label: 'Ciclo 2 (3x10)' },
@@ -111,6 +124,21 @@ export const CYCLE_DEMO_MAP: Record<CycleRule, { sets: number; reps: number; lab
   ciclo5: { sets: 3, reps: 12, label: 'Ciclo 5 (3x12)' },
   ciclo6: { sets: 4, reps: 12, label: 'Ciclo 6 (4x12)' },
 };
+
+export interface DemoCycleDefinition {
+  cycleNumber: number;
+  label: string;
+  defaultSets: number;
+  defaultReps: number;
+  includeInVolume: boolean;
+}
+
+export const DEMO_MULTI_CYCLES: readonly DemoCycleDefinition[] = [
+  { cycleNumber: 1, label: 'Ciclo 1 (3x8)', defaultSets: 3, defaultReps: 8, includeInVolume: true },
+  { cycleNumber: 2, label: 'Ciclo 2 (3x10)', defaultSets: 3, defaultReps: 10, includeInVolume: true },
+  { cycleNumber: 3, label: 'Ciclo 3 (4x10)', defaultSets: 4, defaultReps: 10, includeInVolume: true },
+  { cycleNumber: 4, label: 'Ciclo 4 (3x12)', defaultSets: 3, defaultReps: 12, includeInVolume: true },
+];
 
 export interface DemoExerciseTemplate {
   sequence: number;
@@ -161,3 +189,43 @@ export const DEMO_TRANSCRIPTION_FIXTURE = {
     notes: item.notes,
   })),
 };
+
+export const BENCHMARK_REFERENCE_CASE = {
+  studentName: 'SUELI MENEZES PAIE',
+  studentCode: '14098',
+  workoutSplit: 'Parcela C',
+  rawStructureText: [
+    'Aluno: 14098 - SUELI MENEZES PAIE | Parcela C',
+    'Seq | Exercício | Equipamento | Tipo',
+    '1 | EXTENSÃO DO QUADRIL (Mobilidade) | PESO CORPORAL | Aquecimento',
+    '2 | ALONGAMENTO DOS ABDUTORES DO QUADRIL | COLCHONETE | Aquecimento',
+    '3 | PUXADA | LAT PULL DOWN / MID ROW | Principal',
+    '4 | SUPINO INCLINADO | HALTER / BANCO INCLINADO | Principal',
+    '5 | EXTENSÃO DOS JOELHOS | LEG EXTENSION | Principal',
+    '6 | ADUÇÃO DO QUADRIL | INNER THIGH ADDUCTOR | Principal',
+    '7 | CRUCIFIXO RETO | PEC FLY REAR DELT | Principal',
+    '8 | DESENVOLVIMENTO | SHOULDER PRESS | Principal',
+    '9 | SWING BILATERAL | KETTLEBELL | Principal',
+    '10 | ABDOMINAL MOBILIZADOR DE TRONCO | PESO CORPORAL | Principal',
+    '11 | CAMINHAR (30-40 min) | ESTEIRA | Cárdio',
+    '12 | ALONGAMENTO EXTENSORES DO QUADRIL | FLEXABILITY POSTERIOR | Desaquecimento',
+    '13 | ALONGAMENTO FLEXORES DO QUADRIL | FLEXABILITY ANTERIOR | Desaquecimento',
+  ].join('\n'),
+  rawExecutionText: [
+    'MÚLTIPLAS SÉRIES - PADRÃO CABEÇALHO 3 X 12 REPS | CICLO 5: 3x12',
+    '1. EXTENSÃO DO QUADRIL (Mobilidade): 2x10, Carga: 0 kg',
+    '2. ALONGAMENTO DOS ABDUTORES DO QUADRIL: 2x10, Carga: 0 kg',
+    '3. PUXADA: 3x12, Carga: 25 kg',
+    '4. SUPINO INCLINADO: 3x12, Carga: 14 kg',
+    '5. EXTENSÃO DOS JOELHOS: 3x12, Carga: 35 kg',
+    '6. ADUÇÃO DO QUADRIL: 3x12, Carga: 30 kg',
+    '7. CRUCIFIXO RETO: 3x12, Carga: 20 kg',
+    '8. DESENVOLVIMENTO: 3x12, Carga: 15 kg',
+    '9. SWING BILATERAL: 3x12, Carga: 12 kg',
+    '10. ABDOMINAL MOBILIZADOR DE TRONCO: 3x15, Carga: sem carga',
+    '11. CAMINHAR (30-40 min): 1x1, Carga: sem carga',
+    '12. ALONGAMENTO EXTENSORES DO QUADRIL: 1x1, Carga: sem carga',
+    '13. ALONGAMENTO FLEXORES DO QUADRIL: 1x1, Carga: sem carga',
+  ].join('\n'),
+  expectedExercises: DEMO_EXERCISES_BASE,
+} as const;

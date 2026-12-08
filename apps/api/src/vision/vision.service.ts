@@ -9,7 +9,7 @@ import {
 import {
   EXERCISE_TYPES,
   MUSCLE_GROUPS,
-  VisionTranscriptionSchema,
+  validateSanitizedVisionPayload,
   type CycleRule,
   type VisionTranscriptionPayload,
 } from '@volumetric/shared';
@@ -51,6 +51,19 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
         workout_split: { type: Type.STRING },
         cycle_detected: { type: Type.STRING },
         confidence_notes: { type: Type.STRING },
+        cycles_detected: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            required: ['cycle_number', 'label'],
+            properties: {
+              cycle_number: { type: Type.INTEGER },
+              label: { type: Type.STRING },
+              default_sets: { type: Type.INTEGER, nullable: true },
+              default_reps: { type: Type.INTEGER, nullable: true },
+            },
+          },
+        },
       },
     },
     exercises: {
@@ -80,6 +93,20 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
           suggested_muscle_group: { type: Type.STRING, enum: [...MUSCLE_GROUPS] },
           include_in_volume: { type: Type.BOOLEAN },
           notes: { type: Type.STRING, nullable: true },
+          cycles: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              required: ['cycle_number', 'sets', 'reps', 'load_kg'],
+              properties: {
+                cycle_number: { type: Type.INTEGER },
+                cycle_label: { type: Type.STRING, nullable: true },
+                sets: { type: Type.INTEGER },
+                reps: { type: Type.INTEGER },
+                load_kg: { type: Type.NUMBER, nullable: true },
+              },
+            },
+          },
         },
       },
     },
@@ -127,10 +154,16 @@ Analise as imagens enviadas:
 - A Imagem 2 geralmente contém a prescrição/execução de séries, repetições e carga/peso (podendo ter Ciclos 1..6 ou cabeçalho como "MÚLTIPLAS SÉRIES 3 X 12 REPS").
 Regras obrigatórias:
 1. Extraia TODOS os exercícios visíveis em ordem sequencial (sequence = 1, 2, 3...).
-2. Combine Exercício + Apelido quando fizer sentido (ex: "SUPINO" + "INCLINADO" -> "SUPINO INCLINADO").
-3. Cruze os dados da Imagem 2 para preencher sets, reps e load_kg usando a regra de ciclo: "${params.cycleRule}". Se load_kg for 0 ou não informado, retorne null.
-4. Classifique "type" exatamente como uma das opções: ${EXERCISE_TYPES.join(', ')}.
-5. Sugira "suggested_muscle_group" usando APENAS uma destas opções exatas: ${MUSCLE_GROUPS.join(', ')}.`;
+2. Combine Exercício + Apelido quando fizer sentido (ex: "SUPINO" + "RETO" -> "SUPINO RETO"; "FLEXÃO PLANTAR" + "PANTURRILHA" -> "FLEXÃO PLANTAR (PANTURRILHA)").
+3. IGNORE as colunas "Sub. Seq" e "Tempo cárdio ou (des)aquecimento (min)" da Imagem 1 — NÃO são séries nem repetições.
+4. Na Imagem 2, leia "load_kg" EXCLUSIVAMENTE da coluna "Peso" (quando 0 ou vazio, retorne null). JAMAIS utilize "Carga orig." ou "Carga atual" como peso em kg.
+5. ${
+      params.cycleRule === 'all'
+        ? 'Identifique TODOS os ciclos preenchidos na Imagem 2 em "metadata.cycles_detected" e preencha "cycles" em cada exercício com séries, repetições e carga por ciclo (ignorando colunas vazias). Em "sets"/"reps"/"load_kg" informe o ciclo principal/mais recente.'
+        : `Cruze os dados da Imagem 2 para preencher sets, reps e load_kg usando a regra de ciclo: "${params.cycleRule}".`
+    }
+6. Classifique "type" exatamente como uma das opções: ${EXERCISE_TYPES.join(', ')}.
+7. Sugira "suggested_muscle_group" usando APENAS uma destas opções exatas: ${MUSCLE_GROUPS.join(', ')}.`;
 
     const parts: Array<Record<string, unknown>> = [
       {
@@ -165,30 +198,17 @@ Regras obrigatórias:
       },
     });
 
-    let rawObj: Record<string, unknown>;
-    try {
-      rawObj = JSON.parse(rawText) as Record<string, unknown>;
-    } catch {
-      throw new UnprocessableEntityException({
-        code: 'VISION_INVALID_JSON',
-        message: 'A resposta da IA não pôde ser interpretada como JSON válido.',
-      });
-    }
-
-    const validated = VisionTranscriptionSchema.safeParse(rawObj);
-    if (!validated.success) {
+    const validated = validateSanitizedVisionPayload(rawText);
+    if (!validated.ok) {
       throw new UnprocessableEntityException({
         code: 'VISION_SCHEMA_MISMATCH',
-        message: 'A resposta da IA não atendeu ao contrato estruturado esperado.',
-        details: validated.error.issues.map(
-          (i) => `${i.path.join('.') || 'root'}: ${i.message}`,
-        ),
+        message: validated.error,
       });
     }
 
     return {
       parsed: validated.data,
-      raw: rawObj,
+      raw: validated.raw,
     };
   }
 

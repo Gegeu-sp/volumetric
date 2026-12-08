@@ -7,6 +7,15 @@ import { Socket } from 'node:net';
 import { AppModule } from '../src/app.module';
 import { HttpExceptionFilter } from '../src/common/http-exception.filter';
 import { DATABASE_URL_TOKEN, DatabaseService } from '../src/database/database.service';
+import {
+  LOCAL_OCR_CONFIG_TOKEN,
+  type LocalOcrConfig,
+} from '../src/local-ai/local-ocr.service';
+import {
+  OLLAMA_CONFIG_TOKEN,
+  OllamaClient,
+  type OllamaClientPort,
+} from '../src/local-ai/ollama.client';
 import { STORAGE_ENV_TOKEN } from '../src/storage/storage.service';
 import { VISION_CONFIG_TOKEN, type VisionClient } from '../src/vision/vision.service';
 
@@ -111,6 +120,8 @@ export async function dispatchRequest(
 export async function createTestApiApp(options?: {
   visionClient?: VisionClient;
   apiKey?: string;
+  ollamaClient?: OllamaClientPort;
+  ocrConfig?: LocalOcrConfig;
 }): Promise<{
   app: INestApplication;
   dbService: DatabaseService;
@@ -128,7 +139,7 @@ export async function createTestApiApp(options?: {
     GEMINI_API_KEY: options?.apiKey,
   };
 
-  const moduleRef = await Test.createTestingModule({
+  let builder = Test.createTestingModule({
     imports: [AppModule],
   })
     .overrideProvider(DATABASE_URL_TOKEN)
@@ -142,7 +153,19 @@ export async function createTestApiApp(options?: {
       baseDelayMs: 5,
       maxRetries: 3,
     })
-    .compile();
+    .overrideProvider(OLLAMA_CONFIG_TOKEN)
+    .useValue({
+      baseUrl: 'http://127.0.0.1:11434',
+      defaultTimeoutMs: 120000,
+    })
+    .overrideProvider(LOCAL_OCR_CONFIG_TOKEN)
+    .useValue(options?.ocrConfig ?? {});
+
+  if (options?.ollamaClient) {
+    builder = builder.overrideProvider(OllamaClient).useValue(options.ollamaClient);
+  }
+
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication();
   app.use(

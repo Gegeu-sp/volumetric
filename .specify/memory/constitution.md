@@ -14,14 +14,15 @@ Nenhuma transcrição de treino produzida por IA DEVE ser persistida no históri
 
 ### II. Contrato Estruturado e Desacoplamento da Visão Computacional
 
-A transcrição visual DEVE utilizar LLM multimodal (`gemini-3-flash-preview` ou sucessor formalmente homologado) com Structured Outputs validados estritamente por JSON Schema, em vez de OCR tradicional baseado apenas em texto livre.
+A transcrição visual DEVE utilizar LLM multimodal em nuvem (`gemini-3-flash-preview` ou sucessor formalmente homologado) OU provedor local autorizado (**Ollama local** com modelo multimodal `vision` direto ou modo híbrido offline combinando OCR local alimentando um LLM local), SEMPRE com Structured Outputs validados estritamente contra o JSON Schema canônico (`vision-transcription.schema.json`), vedado o uso de OCR baseado apenas em texto livre sem validação estruturada por schema.
 
-- A camada de visão DEVE permanecer estritamente desacoplada do Motor de Quantificação: o modelo extrai metadados e exercícios estruturados e sugere `suggested_muscle_group`, mas NÃO DEVE ser fonte de verdade para totais de séries, repetições ou tonelagem.
-- A extração DEVE suportar cruzamento semântico entre duas imagens complementares (Imagem 1: estrutura/lista de exercícios; Imagem 2: execução/ciclos/séries/repetições/cargas) respeitando a regra de ciclo selecionada pelo usuário.
-- Em ambiente de produção com backend, o retorno bruto da IA DEVE ser persistido em `workout_sessions.raw_ai_response` (`JSONB`) para auditoria e diagnóstico.
-- Integrações com a API de visão DEVEM implementar tratamento de falhas transitórias (`HTTP 429` e `5xx`) com retentativas e backoff exponencial, expondo feedback claro ao usuário em caso de erro.
+- A camada de visão/extração DEVE permanecer estritamente desacoplada do Motor de Quantificação: o modelo extrai metadados e exercícios estruturados e sugere `suggested_muscle_group`, mas NÃO DEVE ser fonte de verdade para totais de séries, repetições ou tonelagem.
+- A extração DEVE suportar cruzamento semântico entre duas entradas complementares (Imagem 1 / texto de estrutura e Imagem 2 / texto de execução/ciclos/séries/repetições/cargas) respeitando a regra de ciclo selecionada pelo usuário.
+- No modo de privacidade local (`provider = 'local'`), imagens e textos de fichas de alunos NÃO DEVEM ser enviados a serviços externos em nuvem.
+- Em ambiente de produção com backend, o retorno bruto da IA DEVE ser persistido em `workout_sessions.raw_ai_response` (`JSONB`) para auditoria e diagnóstico, registrando provedor, modelo e modo de extração utilizados.
+- Integrações com a API em nuvem DEVEM implementar tratamento de falhas transitórias (`HTTP 429` e `5xx`) com retentativas e backoff exponencial, e integrações locais DEVEM aplicar timeouts configuráveis, cancelamento seguro e fallback claro ao usuário em caso de indisponibilidade ou violação do schema.
 
-*Justificativa*: O contrato JSON tipado isola o domínio analítico de variações do modelo de IA e garante rastreabilidade completa de cada transcrição.
+*Justificativa*: O contrato JSON tipado isola o domínio analítico de variações entre provedores em nuvem e modelos locais, garante privacidade offline quando desejado e assegura rastreabilidade completa de cada transcrição.
 
 ### III. Quantificação Determinística de Volume
 
@@ -74,7 +75,7 @@ A arquitetura DEVE suportar entrega incremental sem reescrita de domínio: o MVP
 - **Backend (Produção)**: API REST em Python (FastAPI, recomendada quando houver evolução de pré-processamento de imagens/OpenCV) ou Node.js (NestJS ou Fastify, recomendada para unificar TypeScript ponta a ponta).
 - **Banco de Dados (Produção)**: PostgreSQL com integridade referencial, colunas geradas para métricas de exercício e `JSONB` para auditoria das respostas de IA.
 - **Armazenamento de Imagens (Produção)**: Bucket S3-compatível (AWS S3, Cloudflare R2 ou Google Cloud Storage) com URLs pré-assinadas.
-- **Motor de Visão / OCR**: Gemini 3 Flash (`gemini-3-flash-preview`) com `responseMimeType: "application/json"` e `responseSchema` estrito.
+- **Motor de Visão / OCR**: Gemini 3 Flash (`gemini-3-flash-preview`) em nuvem com `responseMimeType: "application/json"` e `responseSchema` estrito, ou **Ollama local** (`vision` direto ou modo híbrido offline com OCR local via `tesseract.js` alimentando LLM local sob o mesmo JSON Schema + benchmark comparativo sequencial).
 
 ### Modelo Relacional Canônico (PostgreSQL)
 
@@ -112,4 +113,4 @@ Esta Constituição tem precedência sobre convenções informais, protótipos a
   - `PATCH`: esclarecimentos textuais, correções ortográficas e refinamentos não semânticos.
 - **Revisão de Conformidade**: Todo plano técnico, pull request e auditoria (`/speckit-analyze`) DEVE verificar explicitamente o cumprimento dos Princípios I a VI. Qualquer exceção temporária ou complexidade adicional DEVE ser justificada formalmente no artefato de plano correspondente.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-07
+**Version**: 1.1.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-08

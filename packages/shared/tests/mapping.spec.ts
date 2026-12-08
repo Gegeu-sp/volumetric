@@ -13,9 +13,12 @@ describe('matchMuscleGroup', () => {
     expect(result).toBe('Dorsais');
   });
 
-  it('faz correspondência também sobre o campo equipamento', () => {
+  it('faz correspondência também sobre o campo equipamento e sem acentos para exercícios de panturrilha/tríceps', () => {
     const result = matchMuscleGroup('Cadeira Isolada', 'Leg Extension', 'Glúteos');
     expect(result).toBe('Quadríceps');
+    expect(matchMuscleGroup('FLEXAO PLANTAR PANTURRILHA', 'CALF EXTENSION', 'Ombros')).toBe('Panturrilhas');
+    expect(matchMuscleGroup('EXTENSÃO DOS COTOVELOS', 'TRÍCEPS PUSH DOWN', 'Ombros')).toBe('Tríceps');
+    expect(matchMuscleGroup('ABDUÇÃO DO QUADRIL', 'OUTER THIGH ABDUCTOR', 'Quadríceps')).toBe('Adutores / Abdutores');
   });
 
   it('recorre à sugestão da IA apenas quando válida e sem regra no dicionário', () => {

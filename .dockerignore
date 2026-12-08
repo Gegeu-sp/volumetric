@@ -8,4 +8,5 @@ coverage/
 !.env.example
 .local-uploads/
 .local-db/
+.local-ocr-cache/
 *.log

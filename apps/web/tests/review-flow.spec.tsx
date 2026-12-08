@@ -149,4 +149,82 @@ describe('Step3Review & Workflow Guards', () => {
     fireEvent.click(screen.getByText('Ir Etapa 4'));
     expect(screen.getByTestId('current-step')).toHaveTextContent('1');
   });
+
+  it('recalcula volume acumulado multi-ciclo ao alternar inclusão e editar ciclo individual', () => {
+    function MultiCycleHarness() {
+      const { setDraftWorkout } = useWorkflow();
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() =>
+              setDraftWorkout({
+                workoutDate: '2026-12-08',
+                splitLabel: 'Parcela C',
+                cycleReference: 'Ciclo 1 e Ciclo 2',
+                fromAI: true,
+                structureImageKey: null,
+                executionImageKey: null,
+                rawAiResponse: null,
+                cycles: [
+                  { cycleNumber: 1, label: 'Ciclo 1 (3x8)', includeInVolume: true },
+                  { cycleNumber: 2, label: 'Ciclo 2 (3x10)', includeInVolume: true },
+                ],
+                exercises: [
+                  {
+                    id: 'mc-1',
+                    sequenceOrder: 1,
+                    exerciseName: 'PUXADA',
+                    equipment: 'LAT PULL DOWN',
+                    exerciseType: 'Principal',
+                    muscleGroup: 'Dorsais',
+                    includeInVolume: true,
+                    sets: 3,
+                    repsPerSet: 10,
+                    loadKg: 25,
+                    cycles: [
+                      { cycleNumber: 1, cycleLabel: 'Ciclo 1 (3x8)', sets: 3, repsPerSet: 8, loadKg: 20 },
+                      { cycleNumber: 2, cycleLabel: 'Ciclo 2 (3x10)', sets: 3, repsPerSet: 10, loadKg: 25 },
+                    ],
+                  },
+                ],
+              })
+            }
+          >
+            Carregar Multi-Ciclo
+          </button>
+          <Step3Review saving={false} onSaveSession={vi.fn().mockResolvedValue(undefined)} />
+        </div>
+      );
+    }
+
+    render(
+      <WorkflowProvider>
+        <MultiCycleHarness />
+      </WorkflowProvider>,
+    );
+
+    fireEvent.click(screen.getByText('Carregar Multi-Ciclo'));
+
+    expect(screen.getByTestId('review-preview-cycles')).toHaveTextContent('2');
+    expect(screen.getByTestId('review-preview-sets')).toHaveTextContent('6');
+    expect(screen.getByTestId('review-preview-reps')).toHaveTextContent('54');
+    expect(screen.getByTestId('review-preview-tonnage')).toHaveTextContent('1.230 kg');
+
+    // Desmarca Ciclo 1 do cálculo
+    fireEvent.click(screen.getByLabelText('Incluir Ciclo 1 (3x8) no volume'));
+    expect(screen.getByTestId('review-preview-cycles')).toHaveTextContent('1');
+    expect(screen.getByTestId('review-preview-sets')).toHaveTextContent('3');
+    expect(screen.getByTestId('review-preview-reps')).toHaveTextContent('30');
+    expect(screen.getByTestId('review-preview-tonnage')).toHaveTextContent('750 kg');
+
+    // Reativa Ciclo 1 e edita séries do Ciclo 2
+    fireEvent.click(screen.getByLabelText('Incluir Ciclo 1 (3x8) no volume'));
+    fireEvent.click(screen.getByRole('button', { name: 'Ciclo 2 (3x10)' }));
+    fireEvent.change(screen.getByLabelText('Séries exercício 1'), {
+      target: { value: '4' },
+    });
+    expect(screen.getByTestId('review-preview-sets')).toHaveTextContent('7');
+    expect(screen.getByTestId('review-preview-reps')).toHaveTextContent('64');
+  });
 });

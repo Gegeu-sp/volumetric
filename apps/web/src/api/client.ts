@@ -1,15 +1,24 @@
 import type {
+  AiProviderType,
   AnalyzeTranscriptionInput,
+  BenchmarkBreakdown,
+  BenchmarkInputMode,
   CreateStudentInput,
   CreateWorkoutSessionInput,
   CycleRule,
   DraftExerciseInput,
+  ExerciseCycleEntry,
   ExerciseType,
+  ExtractionMode,
+  ModelSuitability,
   MuscleGroup,
   PresignUploadInput,
+  StartBenchmarkInput,
+  UpdateAiProviderPreferenceInput,
   UpdateMappingInput,
   UpdateStudentInput,
   UpsertMappingInput,
+  WorkoutCycleDefinition,
   WorkoutMetrics,
 } from '@volumetric/shared';
 
@@ -46,8 +55,71 @@ export interface TranscriptionDraftResponse {
   splitLabel: string;
   cycleReference: string;
   fromAI: boolean;
+  provider?: AiProviderType;
+  model?: string;
+  extractionMode?: ExtractionMode;
+  durationMs?: number;
+  cycles?: WorkoutCycleDefinition[];
   exercises: DraftExercise[];
   rawAiResponse: Record<string, unknown>;
+}
+
+export interface LocalAiStatusResponse {
+  available: boolean;
+  baseUrl: string;
+  modelCount: number;
+  error: string | null;
+}
+
+export interface LocalModelDescriptor {
+  name: string;
+  sizeBytes: number;
+  parameterSize: string | null;
+  quantization: string | null;
+  family: string | null;
+  capabilities: string[];
+  hasVision: boolean;
+  extractionMode: 'vision' | 'hybrid-ocr';
+  suitability: ModelSuitability;
+  suitabilityReason: string;
+}
+
+export interface LocalModelsListResponse {
+  baseUrl: string;
+  models: LocalModelDescriptor[];
+}
+
+export interface AiProviderPreference {
+  provider: AiProviderType;
+  defaultLocalModel: string | null;
+  timeoutMs: number;
+  updatedAt: string;
+}
+
+export interface ModelBenchmarkResult {
+  model: string;
+  extractionMode: ExtractionMode;
+  status: 'pending' | 'running' | 'passed' | 'failed' | 'cancelled';
+  durationMs: number | null;
+  schemaValid: boolean;
+  extractedCount: number;
+  score: number | null;
+  breakdown: BenchmarkBreakdown | null;
+  error: string | null;
+  draft: TranscriptionDraftResponse | null;
+}
+
+export interface BenchmarkRun {
+  runId: string;
+  status: 'running' | 'completed' | 'cancelled';
+  inputMode: BenchmarkInputMode;
+  cycleRule: CycleRule;
+  totalModels: number;
+  completedModels: number;
+  currentModel: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  results: ModelBenchmarkResult[];
 }
 
 export interface WorkoutExerciseRecord extends DraftExerciseInput {
@@ -66,6 +138,7 @@ export interface WorkoutSessionSummary {
   totalReps: number;
   totalTonnage: number;
   muscleGroupCount: number;
+  cycleCount?: number;
   createdAt: string;
 }
 
@@ -73,6 +146,7 @@ export interface WorkoutSessionDetail extends WorkoutSessionSummary {
   student: StudentSummary;
   structureImageUrl: string | null;
   executionImageUrl: string | null;
+  cycles?: WorkoutCycleDefinition[];
   exercises: WorkoutExerciseRecord[];
   metrics: WorkoutMetrics;
 }
@@ -211,6 +285,45 @@ export const apiClient = {
   deleteSession(sessionId: string): Promise<void> {
     return request<void>(`/sessions/${sessionId}`, { method: 'DELETE' });
   },
+  getLocalAiStatus(): Promise<LocalAiStatusResponse> {
+    return request<LocalAiStatusResponse>('/local-ai/status');
+  },
+  listLocalModels(): Promise<LocalModelsListResponse> {
+    return request<LocalModelsListResponse>('/local-ai/models');
+  },
+  getAiPreferences(): Promise<AiProviderPreference> {
+    return request<AiProviderPreference>('/local-ai/preferences');
+  },
+  updateAiPreferences(input: UpdateAiProviderPreferenceInput): Promise<AiProviderPreference> {
+    return request<AiProviderPreference>('/local-ai/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+  startBenchmark(input: StartBenchmarkInput): Promise<BenchmarkRun> {
+    return request<BenchmarkRun>('/local-ai/benchmarks', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  getBenchmark(runId: string): Promise<BenchmarkRun> {
+    return request<BenchmarkRun>(`/local-ai/benchmarks/${runId}`);
+  },
+  cancelBenchmark(runId: string): Promise<BenchmarkRun> {
+    return request<BenchmarkRun>(`/local-ai/benchmarks/${runId}/cancel`, {
+      method: 'POST',
+    });
+  },
 };
 
-export type { ExerciseType, MuscleGroup };
+export type {
+  AiProviderType,
+  BenchmarkInputMode,
+  ExerciseCycleEntry,
+  ExerciseType,
+  ExtractionMode,
+  ModelSuitability,
+  MuscleGroup,
+  StartBenchmarkInput,
+  WorkoutCycleDefinition,
+};

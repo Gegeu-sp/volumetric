@@ -22,6 +22,8 @@ const EnvSchema = z.object({
     .optional()
     .transform((v) => v !== 'false'),
   GEMINI_API_KEY: z.string().optional(),
+  OLLAMA_BASE_URL: z.string().default('http://127.0.0.1:11434'),
+  OLLAMA_TIMEOUT_MS: z.coerce.number().int().min(5000).max(600000).default(300000),
   AUTH_MODE: z.enum(['disabled', 'bearer']).default('disabled'),
   API_AUTH_TOKEN: z.string().optional(),
 });
@@ -42,6 +44,8 @@ export function loadEnv(): AppEnv {
     S3_SECRET_KEY: process.env.S3_SECRET_KEY,
     S3_FORCE_PATH_STYLE: process.env.S3_FORCE_PATH_STYLE,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    OLLAMA_BASE_URL: process.env.OLLAMA_BASE_URL,
+    OLLAMA_TIMEOUT_MS: process.env.OLLAMA_TIMEOUT_MS,
     AUTH_MODE: process.env.AUTH_MODE,
     API_AUTH_TOKEN: process.env.API_AUTH_TOKEN,
   });

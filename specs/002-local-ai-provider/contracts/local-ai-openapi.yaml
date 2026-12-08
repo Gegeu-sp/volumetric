@@ -1,0 +1,380 @@
+openapi: 3.1.0
+info:
+  title: VoluMetric Local AI & Benchmark API Extension
+  version: 1.1.0
+  description: >
+    Extensão da API /api/v1 para descoberta dinâmica de modelos Ollama locais,
+    extração híbrida offline (OCR local + LLM), benchmark sequencial comparativo
+    e persistência de preferências de provedor.
+
+paths:
+  /local-ai/status:
+    get:
+      tags: [LocalAI]
+      summary: Verifica se o serviço Ollama local está acessível e retorna resumo de saúde
+      responses:
+        "200":
+          description: Status do serviço local (nunca retorna 500 por Ollama offline)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalAiStatusResponse" }
+
+  /local-ai/models:
+    get:
+      tags: [LocalAI]
+      summary: Lista todos os modelos locais instalados com capacidades e selo de adequação
+      responses:
+        "200":
+          description: Lista classificada de modelos descobertos
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalModelsListResponse" }
+        "503":
+          description: Serviço Ollama local indisponível ou inacessível
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /local-ai/preferences:
+    get:
+      tags: [LocalAI]
+      summary: Retorna preferência ativa de provedor (cloud/local), modelo padrão e timeout
+      responses:
+        "200":
+          description: Preferência atual
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiProviderPreference" }
+    patch:
+      tags: [LocalAI]
+      summary: Atualiza provedor padrão, modelo local padrão e/ou timeout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAiProviderPreferenceRequest" }
+      responses:
+        "200":
+          description: Preferência atualizada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiProviderPreference" }
+        "400":
+          description: Payload inválido
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /local-ai/benchmarks:
+    post:
+      tags: [LocalAI]
+      summary: Inicia execução sequencial de benchmark comparativo entre modelos locais selecionados
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StartBenchmarkRequest" }
+      responses:
+        "202":
+          description: Execução iniciada em segundo plano
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BenchmarkRun" }
+        "400":
+          description: Parâmetros inválidos ou lista de modelos vazia
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Serviço Ollama local offline
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /local-ai/benchmarks/{runId}:
+    parameters:
+      - in: path
+        name: runId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [LocalAI]
+      summary: Consulta progresso em andamento ou ranking final de uma execução de benchmark
+      responses:
+        "200":
+          description: Estado e resultados ordenados do benchmark
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BenchmarkRun" }
+        "404":
+          description: Execução não encontrada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /local-ai/benchmarks/{runId}/cancel:
+    parameters:
+      - in: path
+        name: runId
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [LocalAI]
+      summary: Cancela uma execução de benchmark em andamento preservando resultados já concluídos
+      responses:
+        "200":
+          description: Benchmark cancelado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BenchmarkRun" }
+        "404":
+          description: Execução não encontrada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /transcriptions/analyze:
+    post:
+      tags: [Transcriptions]
+      summary: >
+        Extensão retrocompatível: aceita provider ('cloud' | 'local'), localModel e
+        texto colado opcional (rawStructureText/rawExecutionText). Retorna rascunho
+        efêmero sem persistir sessão antes da Etapa 3 (Revisão Obrigatória).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnalyzeTranscriptionV2Request" }
+      responses:
+        "200":
+          description: Rascunho estruturado com metadados de provedor/modelo/modo/latência
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TranscriptionDraftV2Response" }
+        "400":
+          description: Entrada inválida
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: OCR vazio ou resposta do modelo fora do JSON Schema esperado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "502":
+          description: Falha no provedor de IA (cloud ou local)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Provedor selecionado não configurado ou Ollama offline
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "504":
+          description: Timeout excedido na chamada à IA local
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [statusCode, code, message]
+      properties:
+        statusCode: { type: integer }
+        code: { type: string }
+        message: { type: string }
+        details: { type: array, items: { type: string } }
+
+    AiProviderType:
+      type: string
+      enum: [cloud, local]
+
+    ExtractionMode:
+      type: string
+      enum: [vision, hybrid-ocr, text]
+
+    ModelSuitability:
+      type: string
+      enum: [recommended, compatible, not_recommended]
+
+    LocalAiStatusResponse:
+      type: object
+      required: [available, baseUrl, modelCount]
+      properties:
+        available: { type: boolean }
+        baseUrl: { type: string }
+        modelCount: { type: integer, minimum: 0 }
+        error: { type: [string, "null"] }
+
+    LocalModelDescriptor:
+      type: object
+      required:
+        - name
+        - sizeBytes
+        - capabilities
+        - hasVision
+        - extractionMode
+        - suitability
+        - suitabilityReason
+      properties:
+        name: { type: string }
+        sizeBytes: { type: integer, minimum: 0 }
+        parameterSize: { type: [string, "null"] }
+        quantization: { type: [string, "null"] }
+        family: { type: [string, "null"] }
+        capabilities: { type: array, items: { type: string } }
+        hasVision: { type: boolean }
+        extractionMode: { type: string, enum: [vision, hybrid-ocr] }
+        suitability: { $ref: "#/components/schemas/ModelSuitability" }
+        suitabilityReason: { type: string }
+
+    LocalModelsListResponse:
+      type: object
+      required: [baseUrl, models]
+      properties:
+        baseUrl: { type: string }
+        models:
+          type: array
+          items: { $ref: "#/components/schemas/LocalModelDescriptor" }
+
+    AiProviderPreference:
+      type: object
+      required: [provider, defaultLocalModel, timeoutMs, updatedAt]
+      properties:
+        provider: { $ref: "#/components/schemas/AiProviderType" }
+        defaultLocalModel: { type: [string, "null"] }
+        timeoutMs: { type: integer, minimum: 5000, maximum: 600000 }
+        updatedAt: { type: string, format: date-time }
+
+    UpdateAiProviderPreferenceRequest:
+      type: object
+      properties:
+        provider: { $ref: "#/components/schemas/AiProviderType" }
+        defaultLocalModel: { type: [string, "null"] }
+        timeoutMs: { type: integer, minimum: 5000, maximum: 600000 }
+
+    StartBenchmarkRequest:
+      type: object
+      required: [models, inputMode, cycleRule, ignoreWarmup]
+      properties:
+        models:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { type: string }
+        inputMode:
+          type: string
+          enum: [reference, images, text]
+        studentId: { type: [string, "null"], format: uuid }
+        structureImageKey: { type: [string, "null"] }
+        executionImageKey: { type: [string, "null"] }
+        rawStructureText: { type: [string, "null"] }
+        rawExecutionText: { type: [string, "null"] }
+        cycleRule:
+          type: string
+          enum: [header, ciclo1, ciclo2, ciclo3, ciclo4, ciclo5, ciclo6]
+        ignoreWarmup: { type: boolean, default: true }
+        timeoutMs: { type: integer, minimum: 5000, maximum: 600000 }
+
+    BenchmarkBreakdown:
+      type: object
+      required: [schema, coverage, setsReps, load, exerciseType]
+      properties:
+        schema: { type: integer, minimum: 0, maximum: 25 }
+        coverage: { type: integer, minimum: 0, maximum: 25 }
+        setsReps: { type: integer, minimum: 0, maximum: 20 }
+        load: { type: integer, minimum: 0, maximum: 15 }
+        exerciseType: { type: integer, minimum: 0, maximum: 15 }
+
+    ModelBenchmarkResult:
+      type: object
+      required: [model, extractionMode, status, schemaValid, extractedCount]
+      properties:
+        model: { type: string }
+        extractionMode: { $ref: "#/components/schemas/ExtractionMode" }
+        status:
+          type: string
+          enum: [pending, running, passed, failed, cancelled]
+        durationMs: { type: [integer, "null"], minimum: 0 }
+        schemaValid: { type: boolean }
+        extractedCount: { type: integer, minimum: 0 }
+        score: { type: [integer, "null"], minimum: 0, maximum: 100 }
+        breakdown:
+          oneOf:
+            - $ref: "#/components/schemas/BenchmarkBreakdown"
+            - type: "null"
+        error: { type: [string, "null"] }
+        draft:
+          oneOf:
+            - $ref: "#/components/schemas/TranscriptionDraftV2Response"
+            - type: "null"
+
+    BenchmarkRun:
+      type: object
+      required:
+        - runId
+        - status
+        - inputMode
+        - cycleRule
+        - totalModels
+        - completedModels
+        - startedAt
+        - results
+      properties:
+        runId: { type: string, format: uuid }
+        status: { type: string, enum: [running, completed, cancelled] }
+        inputMode: { type: string, enum: [reference, images, text] }
+        cycleRule: { type: string }
+        totalModels: { type: integer }
+        completedModels: { type: integer }
+        currentModel: { type: [string, "null"] }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, "null"], format: date-time }
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/ModelBenchmarkResult" }
+
+    AnalyzeTranscriptionV2Request:
+      type: object
+      required: [studentId, cycleRule, ignoreWarmup]
+      properties:
+        studentId: { type: string, format: uuid }
+        provider: { $ref: "#/components/schemas/AiProviderType" }
+        localModel: { type: [string, "null"] }
+        structureImageKey: { type: [string, "null"] }
+        executionImageKey: { type: [string, "null"] }
+        rawStructureText: { type: [string, "null"] }
+        rawExecutionText: { type: [string, "null"] }
+        cycleRule:
+          type: string
+          enum: [header, ciclo1, ciclo2, ciclo3, ciclo4, ciclo5, ciclo6]
+        ignoreWarmup: { type: boolean, default: true }
+
+    TranscriptionDraftV2Response:
+      type: object
+      required:
+        - splitLabel
+        - cycleReference
+        - fromAI
+        - provider
+        - model
+        - extractionMode
+        - exercises
+        - rawAiResponse
+      properties:
+        splitLabel: { type: string }
+        cycleReference: { type: string }
+        fromAI: { type: boolean }
+        provider: { $ref: "#/components/schemas/AiProviderType" }
+        model: { type: string }
+        extractionMode: { $ref: "#/components/schemas/ExtractionMode" }
+        durationMs: { type: integer, minimum: 0 }
+        exercises:
+          type: array
+          items: { type: object, additionalProperties: true }
+        rawAiResponse:
+          type: object
+          additionalProperties: true

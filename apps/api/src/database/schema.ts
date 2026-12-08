@@ -6,6 +6,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  smallint,
   text,
   timestamp,
   uuid,
@@ -45,6 +46,16 @@ export const workoutSessions = pgTable('workout_sessions', {
   totalTonnage: numeric('total_tonnage', { precision: 12, scale: 2 })
     .default('0')
     .notNull(),
+  cycleCount: integer('cycle_count').default(1).notNull(),
+  cyclesJson: jsonb('cycles_json').$type<
+    Array<{
+      cycleNumber: number;
+      label: string;
+      defaultSets?: number | null;
+      defaultReps?: number | null;
+      includeInVolume: boolean;
+    }> | null
+  >(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -66,4 +77,28 @@ export const workoutExercises = pgTable('workout_exercises', {
   tonnageKg: numeric('tonnage_kg', { precision: 12, scale: 2 }).generatedAlwaysAs(
     sql`CASE WHEN load_kg IS NOT NULL THEN sets * reps_per_set * load_kg ELSE 0 END`,
   ),
+});
+
+export const workoutExerciseCycles = pgTable('workout_exercise_cycles', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  exerciseId: uuid('exercise_id')
+    .notNull()
+    .references(() => workoutExercises.id, { onDelete: 'cascade' }),
+  cycleNumber: integer('cycle_number').notNull(),
+  cycleLabel: varchar('cycle_label', { length: 60 }),
+  sets: integer('sets').default(0).notNull(),
+  repsPerSet: integer('reps_per_set').default(0).notNull(),
+  loadKg: numeric('load_kg', { precision: 8, scale: 2 }),
+  totalReps: integer('total_reps').generatedAlwaysAs(sql`sets * reps_per_set`),
+  tonnageKg: numeric('tonnage_kg', { precision: 12, scale: 2 }).generatedAlwaysAs(
+    sql`CASE WHEN load_kg IS NOT NULL THEN sets * reps_per_set * load_kg ELSE 0 END`,
+  ),
+});
+
+export const aiProviderPreferences = pgTable('ai_provider_preferences', {
+  id: smallint('id').default(1).primaryKey(),
+  provider: varchar('provider', { length: 20 }).default('cloud').notNull(),
+  defaultLocalModel: varchar('default_local_model', { length: 180 }),
+  timeoutMs: integer('timeout_ms').default(300000).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

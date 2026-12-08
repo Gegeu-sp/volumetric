@@ -3,7 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { calculateWorkoutMetrics } from '@volumetric/shared';
 import type { DatabaseService } from '../src/database/database.service';
-import { workoutExercises, workoutSessions } from '../src/database/schema';
+import { workoutExerciseCycles, workoutExercises, workoutSessions } from '../src/database/schema';
 import { createTestApiApp, dispatchRequest } from './test-helper';
 
 describe('Sessions API integration', () => {
@@ -147,5 +147,65 @@ describe('Sessions API integration', () => {
       .from(workoutExercises)
       .where(eq(workoutExercises.sessionId, created.body.id));
     expect(remainingExercises).toHaveLength(0);
+  });
+
+  it('persiste sessão multi-ciclo em workout_exercise_cycles, calcula totais acumulados e mantém cascade delete', async () => {
+    const student = await dispatchRequest(app, 'POST', '/api/v1/students', {
+      body: { studentCode: 'MC-200', fullName: 'ALUNO MULTI CICLO' },
+    });
+    expect(student.status).toBe(201);
+
+    const created = await dispatchRequest(
+      app,
+      'POST',
+      `/api/v1/students/${student.body.id}/sessions`,
+      {
+        body: {
+          workoutDate: '2026-12-08',
+          splitLabel: 'Parcela C',
+          cycleReference: 'Ciclos 1 e 2',
+          learnMappings: false,
+          cycles: [
+            { cycleNumber: 1, label: 'Ciclo 1 (3x8)', includeInVolume: true },
+            { cycleNumber: 2, label: 'Ciclo 2 (3x10)', includeInVolume: true },
+          ],
+          exercises: [
+            {
+              sequenceOrder: 1,
+              exerciseName: 'PUXADA',
+              equipment: 'LAT PULL DOWN',
+              exerciseType: 'Principal',
+              muscleGroup: 'Dorsais',
+              includeInVolume: true,
+              sets: 3,
+              repsPerSet: 10,
+              loadKg: 25,
+              cycles: [
+                { cycleNumber: 1, sets: 3, repsPerSet: 8, loadKg: 20 },
+                { cycleNumber: 2, sets: 3, repsPerSet: 10, loadKg: 25 },
+              ],
+            },
+          ],
+        },
+      },
+    );
+
+    expect(created.status).toBe(201);
+    expect(created.body.cycleCount).toBe(2);
+    expect(created.body.totalSets).toBe(6);
+    expect(created.body.totalReps).toBe(54);
+    expect(created.body.totalTonnage).toBe(24 * 20 + 30 * 25);
+    expect(created.body.metrics.cycleSummaries).toHaveLength(2);
+    expect(created.body.exercises[0].cycles).toHaveLength(2);
+
+    const cycleDbRows = await dbService.db.select().from(workoutExerciseCycles);
+    expect(cycleDbRows).toHaveLength(2);
+    expect(cycleDbRows[0].totalReps).toBe(24);
+    expect(Number(cycleDbRows[0].tonnageKg)).toBe(480);
+
+    const del = await dispatchRequest(app, 'DELETE', `/api/v1/sessions/${created.body.id}`);
+    expect(del.status).toBe(204);
+    const remainingCycles = await dbService.db.select().from(workoutExerciseCycles);
+    expect(remainingCycles).toHaveLength(0);
   });
 });

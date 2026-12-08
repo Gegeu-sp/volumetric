@@ -13,6 +13,7 @@ coverage/
 .local-uploads/
 .local-db/
 .local-db-smoke/
+.local-ocr-cache/
 
 # Logs & OS artifacts
 *.log

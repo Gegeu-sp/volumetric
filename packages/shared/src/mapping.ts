@@ -6,26 +6,37 @@ import {
   type MuscleGroup,
 } from './constants';
 
+function foldAccentsUpper(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim();
+}
+
 export function matchMuscleGroup(
   name = '',
   equipment: string | null | undefined = '',
   aiSuggestion: string | null | undefined = '',
   mappings: readonly MappingRule[] = DEFAULT_MAPPINGS,
 ): MuscleGroup {
-  const haystack = `${name} ${equipment ?? ''}`.toUpperCase();
+  const haystack = foldAccentsUpper(`${name} ${equipment ?? ''}`);
 
   for (const rule of mappings) {
-    const keyword = rule.exerciseKeyword.trim().toUpperCase();
+    const keyword = foldAccentsUpper(rule.exerciseKeyword);
     if (keyword && haystack.includes(keyword)) {
       return rule.muscleGroup;
     }
   }
 
-  if (
-    aiSuggestion &&
-    (MUSCLE_GROUPS as readonly string[]).includes(aiSuggestion)
-  ) {
-    return aiSuggestion as MuscleGroup;
+  if (aiSuggestion) {
+    const foldedSuggestion = foldAccentsUpper(aiSuggestion);
+    const matchedCanonical = MUSCLE_GROUPS.find(
+      (mg) => foldAccentsUpper(mg) === foldedSuggestion,
+    );
+    if (matchedCanonical) {
+      return matchedCanonical;
+    }
   }
 
   return 'Quadríceps';

@@ -101,4 +101,61 @@ describe('Step4Dashboard', () => {
     expect(copiedText).toContain('Total de Repetições: 36');
     expect(copiedText).toContain('Tonelagem Total: 900 kg');
   });
+
+  it('alterna entre acumulado de Todos os Ciclos e ciclo individual no Dashboard Multi-Ciclo', () => {
+    const multiCycles = [
+      { cycleNumber: 1, label: 'Ciclo 1 (3x8)', includeInVolume: true },
+      { cycleNumber: 2, label: 'Ciclo 2 (3x10)', includeInVolume: true },
+    ];
+    const multiExercises = [
+      {
+        id: 'ex-mc-1',
+        sequenceOrder: 1,
+        exerciseName: 'PUXADA',
+        equipment: 'LAT PULL DOWN',
+        exerciseType: 'Principal' as const,
+        muscleGroup: 'Dorsais' as const,
+        includeInVolume: true,
+        sets: 6,
+        repsPerSet: 10,
+        loadKg: 25,
+        totalReps: 54,
+        tonnageKg: 1230,
+        cycles: [
+          { cycleNumber: 1, cycleLabel: 'Ciclo 1 (3x8)', sets: 3, repsPerSet: 8, loadKg: 20 },
+          { cycleNumber: 2, cycleLabel: 'Ciclo 2 (3x10)', sets: 3, repsPerSet: 10, loadKg: 25 },
+        ],
+      },
+    ];
+    const multiMetrics = calculateWorkoutMetrics(multiExercises, multiCycles);
+
+    const multiSession: WorkoutSessionDetail = {
+      ...session,
+      cycles: multiCycles,
+      cycleCount: 2,
+      exercises: multiExercises,
+      metrics: multiMetrics,
+    };
+
+    render(
+      <Step4Dashboard
+        session={multiSession}
+        loading={false}
+        onStartNewWorkout={vi.fn()}
+        onNotify={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('kpi-total-sets')).toHaveTextContent('6');
+    expect(screen.getByTestId('kpi-total-reps')).toHaveTextContent('54');
+    expect(screen.getByTestId('kpi-total-tonnage')).toHaveTextContent('1.230 kg');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ciclo 1 (3x8)' }));
+    expect(screen.getByTestId('kpi-total-sets')).toHaveTextContent('3');
+    expect(screen.getByTestId('kpi-total-reps')).toHaveTextContent('24');
+    expect(screen.getByTestId('kpi-total-tonnage')).toHaveTextContent('480 kg');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Todos os Ciclos (Acumulado)' }));
+    expect(screen.getByTestId('kpi-total-sets')).toHaveTextContent('6');
+  });
 });

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   MUSCLE_COLORS,
   buildDashboardSummaryText,
+  calculateExerciseLineVolume,
   formatDatePtBr,
   formatNumberPtBr,
 } from '@volumetric/shared';
@@ -34,6 +35,7 @@ export function Step4Dashboard({
   onNotify,
 }: Step4DashboardProps) {
   const [chartMetric, setChartMetric] = useState<ChartMetric>('sets');
+  const [selectedCycleScope, setSelectedCycleScope] = useState<'all' | number>('all');
 
   if (loading) {
     return (
@@ -46,6 +48,25 @@ export function Step4Dashboard({
   if (!session) return null;
 
   const { student, metrics, exercises } = session;
+  const cycleSummaries = metrics.cycleSummaries ?? [];
+  const hasMultipleCycles = cycleSummaries.length > 1;
+  const activeCycleSummary =
+    hasMultipleCycles && typeof selectedCycleScope === 'number'
+      ? cycleSummaries.find((c) => c.cycleNumber === selectedCycleScope) ?? null
+      : null;
+
+  const displayedTotalSets = activeCycleSummary
+    ? activeCycleSummary.totalSets
+    : metrics.totalSets;
+  const displayedTotalReps = activeCycleSummary
+    ? activeCycleSummary.totalReps
+    : metrics.totalReps;
+  const displayedTotalTonnage = activeCycleSummary
+    ? activeCycleSummary.totalTonnage
+    : metrics.totalTonnage;
+  const displayedMuscleGroups = activeCycleSummary
+    ? activeCycleSummary.muscleGroups
+    : metrics.muscleGroups;
 
   const copySummary = async () => {
     const summaryText = buildDashboardSummaryText({
@@ -120,6 +141,48 @@ export function Step4Dashboard({
           </div>
         </div>
 
+        {hasMultipleCycles && (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-6 flex flex-wrap items-center justify-between gap-3 no-print">
+            <div>
+              <p className="text-xs font-bold text-slate-800">
+                Visualização Multi-Ciclo ({metrics.cycleCount ?? cycleSummaries.filter((c) => c.includeInVolume).length} ciclos contabilizados)
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Compare o acumulado total ou inspecione o volume de um ciclo específico.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedCycleScope('all')}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition ${
+                  selectedCycleScope === 'all'
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                Todos os Ciclos (Acumulado)
+              </button>
+              {cycleSummaries.map((c) => (
+                <button
+                  key={c.cycleNumber}
+                  type="button"
+                  onClick={() => setSelectedCycleScope(c.cycleNumber)}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition ${
+                    selectedCycleScope === c.cycleNumber
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : c.includeInVolume
+                        ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                        : 'bg-slate-100 text-slate-400 border-slate-200'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
             <div className="flex items-center justify-between mb-2">
@@ -129,9 +192,11 @@ export function Step4Dashboard({
               </div>
             </div>
             <p data-testid="kpi-total-sets" className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-              {metrics.totalSets}
+              {displayedTotalSets}
             </p>
-            <p className="text-[11px] text-slate-400 mt-1">séries válidas na sessão</p>
+            <p className="text-[11px] text-slate-400 mt-1">
+              {activeCycleSummary ? activeCycleSummary.label : hasMultipleCycles ? 'acumulado dos ciclos' : 'séries válidas na sessão'}
+            </p>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
@@ -142,7 +207,7 @@ export function Step4Dashboard({
               </div>
             </div>
             <p data-testid="kpi-total-reps" className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-              {formatNumberPtBr(metrics.totalReps)}
+              {formatNumberPtBr(displayedTotalReps)}
             </p>
             <p className="text-[11px] text-slate-400 mt-1">soma de séries × reps</p>
           </div>
@@ -155,7 +220,7 @@ export function Step4Dashboard({
               </div>
             </div>
             <p data-testid="kpi-total-tonnage" className="text-2xl sm:text-3xl font-extrabold text-emerald-600">
-              {formatNumberPtBr(metrics.totalTonnage)} kg
+              {formatNumberPtBr(displayedTotalTonnage)} kg
             </p>
             <p className="text-[11px] text-slate-400 mt-1">séries × reps × carga</p>
           </div>
@@ -168,7 +233,7 @@ export function Step4Dashboard({
               </div>
             </div>
             <p data-testid="kpi-muscle-count" className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-              {metrics.muscleGroups.length}
+              {displayedMuscleGroups.length}
             </p>
             <p className="text-[11px] text-slate-400 mt-1">
               {metrics.countedExercises} exercício(s) contabilizado(s)
@@ -211,7 +276,7 @@ export function Step4Dashboard({
               </div>
             </div>
             <MuscleVolumeChart
-              muscleGroups={metrics.muscleGroups}
+              muscleGroups={displayedMuscleGroups}
               metric={chartMetric}
             />
           </div>
@@ -234,7 +299,7 @@ export function Step4Dashboard({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {metrics.muscleGroups.map((mg) => {
+                  {displayedMuscleGroups.map((mg) => {
                     const color = MUSCLE_COLORS[mg.muscleGroup] || '#4f46e5';
                     return (
                       <tr key={mg.muscleGroup}>
@@ -276,6 +341,57 @@ export function Step4Dashboard({
           </div>
         </div>
 
+        {hasMultipleCycles && (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 mb-6">
+            <h3 className="text-base font-bold text-slate-900 mb-1">
+              Resumo por Ciclo
+            </h3>
+            <p className="text-xs text-slate-500 mb-3">
+              Distribuição de séries, repetições e tonelagem em cada ciclo da Imagem 2
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                    <th className="py-2 pr-3">Ciclo</th>
+                    <th className="py-2 px-3">Status</th>
+                    <th className="py-2 px-3 text-center">Séries</th>
+                    <th className="py-2 px-3 text-center">Reps</th>
+                    <th className="py-2 pl-3 text-right">Tonelagem</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {cycleSummaries.map((cs) => (
+                    <tr key={cs.cycleNumber} className={cs.includeInVolume ? '' : 'opacity-50'}>
+                      <td className="py-2 pr-3 font-semibold text-slate-800">{cs.label}</td>
+                      <td className="py-2 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                            cs.includeInVolume
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {cs.includeInVolume ? 'Incluído' : 'Ignorado'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-center font-bold text-slate-900">
+                        {cs.totalSets}
+                      </td>
+                      <td className="py-2 px-3 text-center text-slate-700">
+                        {formatNumberPtBr(cs.totalReps)}
+                      </td>
+                      <td className="py-2 pl-3 text-right font-semibold text-emerald-600">
+                        {cs.totalTonnage > 0 ? `${formatNumberPtBr(cs.totalTonnage)} kg` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -303,6 +419,25 @@ export function Step4Dashboard({
               <tbody className="divide-y divide-slate-100 text-sm">
                 {exercises.map((ex) => {
                   const color = MUSCLE_COLORS[ex.muscleGroup] || '#64748b';
+                  const selectedCycleEntry =
+                    typeof selectedCycleScope === 'number'
+                      ? ex.cycles?.find((c) => c.cycleNumber === selectedCycleScope)
+                      : null;
+                  const cycleLine = selectedCycleEntry
+                    ? calculateExerciseLineVolume(
+                        selectedCycleEntry.sets,
+                        selectedCycleEntry.repsPerSet,
+                        selectedCycleEntry.loadKg,
+                      )
+                    : null;
+                  const rowSets = selectedCycleEntry ? selectedCycleEntry.sets : ex.sets;
+                  const rowRepsPerSet = selectedCycleEntry
+                    ? selectedCycleEntry.repsPerSet
+                    : ex.repsPerSet;
+                  const rowTotalReps = cycleLine ? cycleLine.totalReps : ex.totalReps;
+                  const rowLoadKg = selectedCycleEntry ? selectedCycleEntry.loadKg : ex.loadKg;
+                  const rowTonnage = cycleLine ? cycleLine.tonnageKg : ex.tonnageKg;
+
                   return (
                     <tr
                       key={ex.id}
@@ -320,6 +455,13 @@ export function Step4Dashboard({
                         {ex.equipment && (
                           <p className="text-xs text-slate-400">{ex.equipment}</p>
                         )}
+                        {hasMultipleCycles && selectedCycleScope === 'all' && ex.cycles && ex.cycles.length > 0 && (
+                          <p className="text-[11px] text-indigo-700 mt-0.5">
+                            {ex.cycles
+                              .map((c) => `C${c.cycleNumber}: ${c.sets}x${c.repsPerSet}${c.loadKg ? ` (${c.loadKg}kg)` : ''}`)
+                              .join(' · ')}
+                          </p>
+                        )}
                       </td>
                       <td className="py-3 px-3">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
@@ -331,24 +473,24 @@ export function Step4Dashboard({
                         </span>
                       </td>
                       <td className="py-3 px-3 text-center font-bold text-slate-800">
-                        {ex.sets}
+                        {rowSets}
                       </td>
                       <td className="py-3 px-3 text-center text-slate-600">
-                        {ex.repsPerSet}
+                        {rowRepsPerSet}
                       </td>
                       <td className="py-3 px-3 text-center font-semibold text-indigo-700">
-                        {formatNumberPtBr(ex.totalReps)}
+                        {formatNumberPtBr(rowTotalReps)}
                       </td>
                       <td className="py-3 px-3 text-center text-slate-600">
-                        {ex.loadKg && ex.loadKg > 0 ? `${ex.loadKg} kg` : '—'}
+                        {rowLoadKg && rowLoadKg > 0 ? `${rowLoadKg} kg` : '—'}
                       </td>
                       <td
                         className={`py-3 px-3 text-right font-bold ${
-                          ex.tonnageKg > 0 ? 'text-emerald-600' : 'text-slate-400'
+                          rowTonnage > 0 ? 'text-emerald-600' : 'text-slate-400'
                         }`}
                       >
-                        {ex.tonnageKg > 0
-                          ? `${formatNumberPtBr(ex.tonnageKg)} kg`
+                        {rowTonnage > 0
+                          ? `${formatNumberPtBr(rowTonnage)} kg`
                           : '—'}
                       </td>
                     </tr>

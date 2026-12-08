@@ -3,12 +3,15 @@ import {
   EXERCISE_TYPES,
   MUSCLE_GROUPS,
   calculateExerciseLineVolume,
+  calculateExerciseTotalVolume,
   calculateWorkoutMetrics,
   formatNumberPtBr,
+  type ExerciseCycleEntry,
   type ExerciseType,
   type MuscleGroup,
+  type WorkoutCycleDefinition,
 } from '@volumetric/shared';
-import { CheckCircle2, Eye, Plus, X } from 'lucide-react';
+import { CheckCircle2, Eye, Layers, Plus, Trash2, X } from 'lucide-react';
 import type { DraftExercise } from '../api/client';
 import { useWorkflow } from '../state/workflow';
 
@@ -21,9 +24,151 @@ export function Step3Review({ saving, onSaveSession }: Step3ReviewProps) {
   const { draftWorkout, setDraftWorkout, stagedImages, goToStep, showToast } = useWorkflow();
   const [showImages, setShowImages] = useState(false);
   const [learnMappings, setLearnMappings] = useState(true);
+  const [activeCycleTab, setActiveCycleTab] = useState<'all' | number>('all');
 
+  const cycles: WorkoutCycleDefinition[] = draftWorkout.cycles ?? [];
+  const isMultiCycle = cycles.length > 1;
   const hasImages = Boolean(stagedImages[1]?.previewUrl || stagedImages[2]?.previewUrl);
-  const metrics = calculateWorkoutMetrics(draftWorkout.exercises);
+  const metrics = calculateWorkoutMetrics(draftWorkout.exercises, cycles.length > 0 ? cycles : undefined);
+
+  const toggleCycleIncluded = (cycleNumber: number, checked: boolean) => {
+    setDraftWorkout((prev) => ({
+      ...prev,
+      cycles: (prev.cycles ?? []).map((c) =>
+        c.cycleNumber === cycleNumber ? { ...c, includeInVolume: checked } : c,
+      ),
+    }));
+  };
+
+  const addCycle = () => {
+    setDraftWorkout((prev) => {
+      const existing = prev.cycles ?? [];
+      if (existing.length === 0) {
+        const c1: WorkoutCycleDefinition = {
+          cycleNumber: 1,
+          label: 'Ciclo 1',
+          defaultSets: 3,
+          defaultReps: 12,
+          includeInVolume: true,
+        };
+        const c2: WorkoutCycleDefinition = {
+          cycleNumber: 2,
+          label: 'Ciclo 2',
+          defaultSets: 3,
+          defaultReps: 12,
+          includeInVolume: true,
+        };
+        const updatedExercises = prev.exercises.map((ex) => ({
+          ...ex,
+          cycles: [
+            {
+              cycleNumber: 1,
+              cycleLabel: 'Ciclo 1',
+              sets: ex.sets,
+              repsPerSet: ex.repsPerSet,
+              loadKg: ex.loadKg ?? null,
+            },
+            {
+              cycleNumber: 2,
+              cycleLabel: 'Ciclo 2',
+              sets: ex.sets,
+              repsPerSet: ex.repsPerSet,
+              loadKg: ex.loadKg ?? null,
+            },
+          ],
+        }));
+        return { ...prev, cycles: [c1, c2], exercises: updatedExercises };
+      }
+
+      const nextNum = Math.max(...existing.map((c) => c.cycleNumber)) + 1;
+      const lastDef = existing[existing.length - 1];
+      const newDef: WorkoutCycleDefinition = {
+        cycleNumber: nextNum,
+        label: `Ciclo ${nextNum}`,
+        defaultSets: lastDef?.defaultSets ?? 3,
+        defaultReps: lastDef?.defaultReps ?? 12,
+        includeInVolume: true,
+      };
+      const updatedExercises = prev.exercises.map((ex) => {
+        const lastEntry = ex.cycles?.[ex.cycles.length - 1];
+        const nextEntry: ExerciseCycleEntry = {
+          cycleNumber: nextNum,
+          cycleLabel: newDef.label,
+          sets: lastEntry?.sets ?? ex.sets,
+          repsPerSet: lastEntry?.repsPerSet ?? ex.repsPerSet,
+          loadKg: lastEntry?.loadKg ?? ex.loadKg ?? null,
+        };
+        return {
+          ...ex,
+          cycles: [...(ex.cycles ?? []), nextEntry],
+        };
+      });
+      return {
+        ...prev,
+        cycles: [...existing, newDef],
+        exercises: updatedExercises,
+      };
+    });
+  };
+
+  const removeCycle = (cycleNumber: number) => {
+    setDraftWorkout((prev) => {
+      const nextCycles = (prev.cycles ?? []).filter((c) => c.cycleNumber !== cycleNumber);
+      const nextExercises = prev.exercises.map((ex) => ({
+        ...ex,
+        cycles: ex.cycles?.filter((c) => c.cycleNumber !== cycleNumber),
+      }));
+      return {
+        ...prev,
+        cycles: nextCycles.length > 0 ? nextCycles : undefined,
+        exercises: nextExercises,
+      };
+    });
+    if (activeCycleTab === cycleNumber) {
+      setActiveCycleTab('all');
+    }
+  };
+
+  const updateExerciseCycle = (
+    idx: number,
+    cycleNumber: number,
+    patch: Partial<ExerciseCycleEntry>,
+  ) => {
+    setDraftWorkout((prev) => {
+      const next = [...prev.exercises];
+      const target = next[idx];
+      const cycleDef = (prev.cycles ?? []).find((c) => c.cycleNumber === cycleNumber);
+      const existingCycles = [...(target.cycles ?? [])];
+      const cIdx = existingCycles.findIndex((c) => c.cycleNumber === cycleNumber);
+
+      if (cIdx >= 0) {
+        existingCycles[cIdx] = { ...existingCycles[cIdx], ...patch };
+      } else {
+        existingCycles.push({
+          cycleNumber,
+          cycleLabel: cycleDef?.label ?? `Ciclo ${cycleNumber}`,
+          sets: target.sets,
+          repsPerSet: target.repsPerSet,
+          loadKg: target.loadKg ?? null,
+          ...patch,
+        });
+      }
+
+      const lastEntry = existingCycles[existingCycles.length - 1];
+      next[idx] = {
+        ...target,
+        cycles: existingCycles.sort((a, b) => a.cycleNumber - b.cycleNumber),
+        ...(lastEntry
+          ? {
+              sets: lastEntry.sets,
+              repsPerSet: lastEntry.repsPerSet,
+              loadKg: lastEntry.loadKg ?? null,
+            }
+          : {}),
+      };
+      return { ...prev, exercises: next };
+    });
+  };
 
   const updateExercise = (
     idx: number,
@@ -37,25 +182,40 @@ export function Step3Review({ saving, onSaveSession }: Step3ReviewProps) {
   };
 
   const addRow = () => {
-    setDraftWorkout((prev) => ({
-      ...prev,
-      exercises: [
-        ...prev.exercises,
-        {
-          id: `new-${Date.now()}-${prev.exercises.length}`,
-          sequenceOrder: prev.exercises.length + 1,
-          exerciseName: '',
-          equipment: '',
-          exerciseType: 'Principal',
-          muscleGroup: 'Quadríceps',
-          includeInVolume: true,
-          sets: 3,
-          repsPerSet: 12,
-          loadKg: null,
-          notes: null,
-        },
-      ],
-    }));
+    setDraftWorkout((prev) => {
+      const cycleDefs = prev.cycles ?? [];
+      const rowCycles: ExerciseCycleEntry[] | undefined =
+        cycleDefs.length > 0
+          ? cycleDefs.map((c) => ({
+              cycleNumber: c.cycleNumber,
+              cycleLabel: c.label,
+              sets: c.defaultSets ?? 3,
+              repsPerSet: c.defaultReps ?? 12,
+              loadKg: null,
+            }))
+          : undefined;
+
+      return {
+        ...prev,
+        exercises: [
+          ...prev.exercises,
+          {
+            id: `new-${Date.now()}-${prev.exercises.length}`,
+            sequenceOrder: prev.exercises.length + 1,
+            exerciseName: '',
+            equipment: '',
+            exerciseType: 'Principal',
+            muscleGroup: 'Quadríceps',
+            includeInVolume: true,
+            sets: 3,
+            repsPerSet: 12,
+            loadKg: null,
+            notes: null,
+            ...(rowCycles ? { cycles: rowCycles } : {}),
+          },
+        ],
+      };
+    });
   };
 
   const removeRow = (idx: number) => {
@@ -86,9 +246,21 @@ export function Step3Review({ saving, onSaveSession }: Step3ReviewProps) {
                 Revisão Obrigatória
               </span>
               {draftWorkout.fromAI && (
-                <span className="px-2.5 py-0.5 text-[11px] font-semibold bg-indigo-50 text-indigo-700 rounded-lg">
-                  Extraído por IA
-                </span>
+                <>
+                  <span className="px-2.5 py-0.5 text-[11px] font-semibold bg-indigo-50 text-indigo-700 rounded-lg">
+                    Extraído por IA
+                  </span>
+                  {draftWorkout.model && (
+                    <span className="px-2.5 py-0.5 text-[11px] font-semibold bg-slate-100 text-slate-700 rounded-lg">
+                      {draftWorkout.provider === 'local' ? 'Local Ollama' : 'Nuvem'} ·{' '}
+                      {draftWorkout.model}
+                      {draftWorkout.extractionMode ? ` (${draftWorkout.extractionMode})` : ''}
+                      {typeof draftWorkout.durationMs === 'number'
+                        ? ` · ${(draftWorkout.durationMs / 1000).toFixed(1)}s`
+                        : ''}
+                    </span>
+                  )}
+                </>
               )}
             </div>
             <h2 className="text-lg font-bold text-slate-900">
@@ -195,9 +367,104 @@ export function Step3Review({ saving, onSaveSession }: Step3ReviewProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 mb-5">
+        {/* Painel de Ciclos Detectados / Multi-Ciclo */}
+        <div className="mb-5 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-indigo-600" />
+              <div>
+                <p className="text-xs font-bold text-slate-800">
+                  {cycles.length > 1
+                    ? `Contabilização Multi-Ciclo (${cycles.filter((c) => c.includeInVolume).length}/${cycles.length} ciclos ativos)`
+                    : 'Ciclos da Ficha'}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {cycles.length > 1
+                    ? 'Marque quais ciclos entram no volume acumulado e clique em um ciclo para editar séries/cargas individuais.'
+                    : 'Sessão de ciclo único. Clique em "+ Adicionar Ciclo" caso queira distribuir múltiplos ciclos.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={addCycle}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-white border border-indigo-200 hover:bg-indigo-50 rounded-xl transition"
+            >
+              <Plus className="w-3.5 h-3.5" /> Adicionar Ciclo
+            </button>
+          </div>
+
+          {cycles.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveCycleTab('all')}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition ${
+                  activeCycleTab === 'all'
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                Todos os Ciclos (Acumulado)
+              </button>
+
+              {cycles.map((c) => {
+                const selected = activeCycleTab === c.cycleNumber;
+                return (
+                  <div
+                    key={c.cycleNumber}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs transition ${
+                      selected
+                        ? 'bg-indigo-50 border-indigo-400 text-indigo-900'
+                        : c.includeInVolume
+                          ? 'bg-white border-slate-200 text-slate-700'
+                          : 'bg-slate-100 border-slate-200 text-slate-400'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`Incluir ${c.label} no volume`}
+                      checked={c.includeInVolume}
+                      onChange={(e) => toggleCycleIncluded(c.cycleNumber, e.target.checked)}
+                      className="w-3.5 h-3.5 text-indigo-600 rounded border-slate-300 cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setActiveCycleTab(c.cycleNumber)}
+                      className="font-semibold hover:underline"
+                    >
+                      {c.label}
+                    </button>
+                    {cycles.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Remover ${c.label}`}
+                        onClick={() => removeCycle(c.cycleNumber)}
+                        className="text-slate-400 hover:text-rose-600 ml-0.5"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className={`grid ${isMultiCycle ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-3 mb-5`}>
+          {isMultiCycle && (
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-center">
+              <p className="text-[11px] font-medium text-slate-500">Ciclos Ativos</p>
+              <p data-testid="review-preview-cycles" className="text-lg font-extrabold text-slate-900">
+                {metrics.cycleCount ?? cycles.filter((c) => c.includeInVolume).length}
+              </p>
+            </div>
+          )}
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-center">
-            <p className="text-[11px] font-medium text-slate-500">Séries Contabilizadas</p>
+            <p className="text-[11px] font-medium text-slate-500">
+              {isMultiCycle ? 'Séries Acumuladas' : 'Séries Contabilizadas'}
+            </p>
             <p data-testid="review-preview-sets" className="text-lg font-extrabold text-slate-900">
               {metrics.totalSets}
             </p>
@@ -235,7 +502,22 @@ export function Step3Review({ saving, onSaveSession }: Step3ReviewProps) {
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {draftWorkout.exercises.map((ex, idx) => {
-                const line = calculateExerciseLineVolume(ex.sets, ex.repsPerSet, ex.loadKg);
+                const editingSpecificCycle =
+                  isMultiCycle && typeof activeCycleTab === 'number';
+                const activeCycleEntry = editingSpecificCycle
+                  ? ex.cycles?.find((c) => c.cycleNumber === activeCycleTab)
+                  : null;
+                const totalExVol = isMultiCycle
+                  ? calculateExerciseTotalVolume(ex, cycles)
+                  : calculateExerciseLineVolume(ex.sets, ex.repsPerSet, ex.loadKg);
+                const line = editingSpecificCycle && activeCycleEntry
+                  ? calculateExerciseLineVolume(
+                      activeCycleEntry.sets,
+                      activeCycleEntry.repsPerSet,
+                      activeCycleEntry.loadKg,
+                    )
+                  : totalExVol;
+
                 return (
                   <tr
                     key={ex.id ?? `${idx}-${ex.sequenceOrder}`}
@@ -271,6 +553,29 @@ export function Step3Review({ saving, onSaveSession }: Step3ReviewProps) {
                         className="w-full mt-1 px-2.5 py-1 text-[11px] text-slate-500 bg-slate-50 border border-transparent focus:border-slate-200 rounded-lg focus:outline-none"
                         placeholder="Equipamento (opcional)"
                       />
+                      {isMultiCycle && activeCycleTab === 'all' && ex.cycles && ex.cycles.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {ex.cycles.map((c) => {
+                            const cycDef = cycles.find((d) => d.cycleNumber === c.cycleNumber);
+                            const included = cycDef ? cycDef.includeInVolume : true;
+                            return (
+                              <button
+                                key={c.cycleNumber}
+                                type="button"
+                                onClick={() => setActiveCycleTab(c.cycleNumber)}
+                                className={`px-1.5 py-0.5 text-[10px] rounded border ${
+                                  included
+                                    ? 'bg-indigo-50/80 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                                    : 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                                }`}
+                              >
+                                C{c.cycleNumber}: {c.sets}x{c.repsPerSet}
+                                {c.loadKg ? ` (${c.loadKg}kg)` : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </td>
                     <td className="p-2.5">
                       <select
@@ -307,51 +612,87 @@ export function Step3Review({ saving, onSaveSession }: Step3ReviewProps) {
                       </select>
                     </td>
                     <td className="p-2.5">
-                      <input
-                        type="number"
-                        aria-label={`Séries exercício ${idx + 1}`}
-                        min={0}
-                        value={ex.sets}
-                        onChange={(e) =>
-                          updateExercise(idx, {
-                            sets: Math.max(0, Number(e.target.value) || 0),
-                          })
-                        }
-                        className="w-full px-2 py-1.5 text-xs text-center font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
+                      {isMultiCycle && !editingSpecificCycle ? (
+                        <div className="text-center text-xs font-bold text-slate-800">
+                          {calculateExerciseTotalVolume(ex, cycles).totalSets}
+                          <div className="text-[10px] font-normal text-slate-400">acum.</div>
+                        </div>
+                      ) : (
+                        <input
+                          type="number"
+                          aria-label={`Séries exercício ${idx + 1}`}
+                          min={0}
+                          value={editingSpecificCycle ? (activeCycleEntry?.sets ?? 0) : ex.sets}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            if (editingSpecificCycle && typeof activeCycleTab === 'number') {
+                              updateExerciseCycle(idx, activeCycleTab, { sets: val });
+                            } else {
+                              updateExercise(idx, { sets: val });
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 text-xs text-center font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      )}
                     </td>
                     <td className="p-2.5">
-                      <input
-                        type="number"
-                        aria-label={`Repetições exercício ${idx + 1}`}
-                        min={0}
-                        value={ex.repsPerSet}
-                        onChange={(e) =>
-                          updateExercise(idx, {
-                            repsPerSet: Math.max(0, Number(e.target.value) || 0),
-                          })
-                        }
-                        className="w-full px-2 py-1.5 text-xs text-center font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
+                      {isMultiCycle && !editingSpecificCycle ? (
+                        <div className="text-center text-[11px] font-medium text-slate-500">
+                          Por ciclo
+                        </div>
+                      ) : (
+                        <input
+                          type="number"
+                          aria-label={`Repetições exercício ${idx + 1}`}
+                          min={0}
+                          value={
+                            editingSpecificCycle
+                              ? (activeCycleEntry?.repsPerSet ?? 0)
+                              : ex.repsPerSet
+                          }
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            if (editingSpecificCycle && typeof activeCycleTab === 'number') {
+                              updateExerciseCycle(idx, activeCycleTab, { repsPerSet: val });
+                            } else {
+                              updateExercise(idx, { repsPerSet: val });
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 text-xs text-center font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      )}
                     </td>
                     <td className="p-2.5">
-                      <input
-                        type="number"
-                        aria-label={`Carga exercício ${idx + 1}`}
-                        min={0}
-                        step={0.5}
-                        value={ex.loadKg ?? ''}
-                        placeholder="—"
-                        onChange={(e) =>
-                          updateExercise(idx, {
-                            loadKg:
+                      {isMultiCycle && !editingSpecificCycle ? (
+                        <div className="text-center text-[11px] font-medium text-slate-500">
+                          Por ciclo
+                        </div>
+                      ) : (
+                        <input
+                          type="number"
+                          aria-label={`Carga exercício ${idx + 1}`}
+                          min={0}
+                          step={0.5}
+                          value={
+                            editingSpecificCycle
+                              ? (activeCycleEntry?.loadKg ?? '')
+                              : (ex.loadKg ?? '')
+                          }
+                          placeholder="—"
+                          onChange={(e) => {
+                            const parsed =
                               e.target.value === ''
                                 ? null
-                                : Math.max(0, Number(e.target.value) || 0),
-                          })
-                        }
-                        className="w-full px-2 py-1.5 text-xs text-center font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
+                                : Math.max(0, Number(e.target.value) || 0);
+                            if (editingSpecificCycle && typeof activeCycleTab === 'number') {
+                              updateExerciseCycle(idx, activeCycleTab, { loadKg: parsed });
+                            } else {
+                              updateExercise(idx, { loadKg: parsed });
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 text-xs text-center font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      )}
                     </td>
                     <td className="p-2.5 text-right whitespace-nowrap">
                       <p className="text-xs font-bold text-slate-800">

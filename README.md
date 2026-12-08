@@ -24,9 +24,9 @@
 O **VoluMetric** foi projetado para interpretar capturas de tela de sistemas de academia com tabelas densas, colunas mescladas e múltiplos ciclos, cruzando a lista de exercícios (**Imagem 1**) com a prescrição de ciclos, séries, repetições e cargas (**Imagem 2**):
 
 1. **Aluno e Histórico**: cadastro com código identificador único (case-insensitive), busca instantânea por nome/código e histórico cronológico de sessões.
-2. **Upload das 2 Imagens e Visão IA**: envio via drag-and-drop (PNG, JPG ou WebP até 10 MB), seleção da regra de ciclo (`Cabeçalho` ou `Ciclo 1` a `Ciclo 6`), exclusão automática opcional de aquecimentos/alongamentos, modo demonstração offline e preenchimento manual.
-3. **Revisão Humana Obrigatória**: conferência visual das imagens originais lado a lado com a tabela editável, ajuste de séries/repetições/cargas/segmentos musculares, recálculo em tempo real e aprendizado opcional no dicionário muscular antes da gravação.
-4. **Dashboard de Volume e Exportação**: 4 cartões KPI (séries válidas, repetições totais, tonelagem total e grupamentos ativos), gráfico comparativo alternável (`Séries`, `Reps`, `Tonelagem`), tabela por segmento com percentuais, detalhamento por exercício, cópia de resumo textual e impressão/PDF limpa (`@media print`).
+2. **Upload das 2 Imagens e Visão IA**: envio via drag-and-drop (PNG, JPG ou WebP até 10 MB), seleção da regra de ciclo (**Todos os Ciclos / Multi-Ciclo**, `Cabeçalho` ou `Ciclo 1` a `Ciclo 6`), exclusão automática opcional de aquecimentos/alongamentos, modo demonstração offline e preenchimento manual.
+3. **Revisão Humana Obrigatória (Multi-Ciclo)**: conferência visual das imagens originais lado a lado com a tabela editável, seleção de ciclos incluídos no cálculo, edição de séries/repetições/cargas por ciclo ou acumulado, recálculo em tempo real e aprendizado opcional no dicionário muscular antes da gravação.
+4. **Dashboard Multi-Ciclo e Exportação**: 4 cartões KPI, seletor de escopo (**Todos os Ciclos Acumulado** ou **Ciclo individual**), resumo ciclo a ciclo, gráfico comparativo alternável (`Séries`, `Reps`, `Tonelagem`), tabela por segmento com percentuais, detalhamento por exercício, cópia de resumo textual e impressão/PDF limpa (`@media print`).
 
 ---
 
@@ -77,8 +77,44 @@ volumetric/
 - `GET|POST /students` e `GET|PATCH|DELETE /students/:studentId` — gestão de alunos
 - `GET|POST /mappings` e `PATCH|DELETE /mappings/:mappingId` — dicionário muscular
 - `POST /uploads/presign` — emissão de URL pré-assinada `PUT` (PNG/JPG/WebP até 10 MB)
-- `POST /transcriptions/analyze` e `POST /transcriptions/demo` — transcrição multimodal ou fixture offline (rascunho efêmero)
+- `POST /transcriptions/analyze` e `POST /transcriptions/demo` — transcrição multimodal (`cloud` Gemini ou `local` Ollama) ou fixture offline (rascunho efêmero)
+- `GET /local-ai/status` e `GET /local-ai/models` — detecção do serviço Ollama local, capacidades (`vision` vs somente texto) e selo de adequação
+- `GET|PATCH /local-ai/preferences` — preferência persistida de provedor (`cloud` | `local`), modelo local padrão e timeout
+- `POST|GET /local-ai/benchmarks` e `POST /local-ai/benchmarks/:runId/cancel` — benchmark comparativo sequencial entre modelos locais
 - `GET|POST /students/:studentId/sessions` e `GET|DELETE /sessions/:sessionId` — persistência revisada, dashboard e histórico
+
+---
+
+## IA Local (Ollama) & Benchmark Comparativo
+
+O VoluMetric suporta alternar entre **Nuvem (`gemini-3-flash-preview`)** e **IA Local (`Ollama`)** diretamente na **Etapa 2**, mantendo a **Revisão Humana Obrigatória (Etapa 3)** e os cálculos determinísticos em `@volumetric/shared`.
+
+### Modos de Extração Suportados
+- **Modo Visão Direta (`vision`)**: ativado automaticamente quando o modelo Ollama possui capacidade `vision` (ex.: `qwen2.5vl:3b`). Envia as imagens diretamente para leitura visual das tabelas e prescrições.
+- **Modo Híbrido (`hybrid-ocr`)**: ativado automaticamente para modelos somente texto via OCR local com **`tesseract.js` (`por+eng`)**.
+- **Modo Texto Colado (`text`)**: campos opcionais na Etapa 2 para colar o texto da estrutura e execução diretamente sem depender de OCR.
+
+### Variáveis de Ambiente (`apps/api/.env`)
+- `OLLAMA_BASE_URL`: URL do servidor Ollama local (padrão `http://127.0.0.1:11434`).
+- `OLLAMA_TIMEOUT_MS`: tempo limite por requisição/modelo em ms (padrão `300000`, faixa `5000..600000`).
+
+### Recomendação & Resultados Empíricos Locais
+Para transcrição direta do texto contido nas capturas de tela **100% offline**, recomenda-se instalar um modelo multimodal leve:
+
+```powershell
+ollama pull qwen2.5vl:3b
+```
+
+| Modelo | Capacidade | Modo no VoluMetric | Resultado Observado no Hardware Local |
+| :--- | :--- | :--- | :--- |
+| **`qwen2.5vl:3b`** (`3.8B`, `Q4_K_M`) | `completion`, `vision` | **Recomendado (`vision`)** | **89,1s**, JSON Schema estrito válido, transcrição fiel de aluno, códigos, exercícios, séries, repetições e cargas direto da imagem |
+| **`qwen2.5:3b`** (`3.1B`, `Q4_K_M`) | `completion`, `tools` | Recomendado (`hybrid-ocr` / `text`) | Mais rápido entre os textuais (`21,2s` para 3 exercícios com schema estrito, ~14,4 tok/s); útil com texto colado, mas excedeu `120s` na ficha completa de 13 exercícios |
+| **`srchmnmichael/qwen3.5-9B-uncensored:latest`** (`9.2B`) | `completion`, `tools`, `thinking` | Recomendado (`hybrid-ocr` / `text`) | Excedeu `120s` por peso do modelo no hardware local |
+| **`mistral:7b`** (`7.2B`) | `completion`, `tools` | Compatível (`hybrid-ocr` / `text`) | Excedeu `120s` no hardware local |
+| **`moophlo/MistralRP-Noromaid-uncensored-Mistral-7B-GGUF:latest`** | `completion` | Não Recomendado | Modelo de *roleplay*; erro de *sampler* no Ollama (`HTTP 400`) com JSON Schema (fallback automático para `format: "json"` adicionado) |
+| **`GandalfBaum/mistralDAN:latest`** | `completion` | Não Recomendado | System prompt fixo de *DAN Mode* incompatível com saída JSON estrita; excedeu `300s` |
+
+> Na listagem automática (`GET /api/v1/local-ai/models`), o VoluMetric prioriza modelos com capacidade `vision` e adequação `Recomendado`.
 
 ---
 
@@ -108,6 +144,7 @@ Configure no arquivo `apps/api/.env`:
 - `DATABASE_URL`: `postgresql://volumetric:volumetric@localhost:5432/volumetric` (ou `pglite://.local-db` sem Docker)
 - `STORAGE_DRIVER`: `s3` (produção/MinIO) ou `local` (desenvolvimento local)
 - `GEMINI_API_KEY`: chave server-side do Google Gemini (opcional; sem ela, `/api/v1/transcriptions/demo` e o preenchimento manual permanecem operacionais)
+- `OLLAMA_BASE_URL` / `OLLAMA_TIMEOUT_MS`: endpoint e timeout do Ollama local (`http://127.0.0.1:11434` e `300000` ms por padrão; janela dinâmica de contexto `12288` para 2 imagens com fallback automático `format: 'json'` e normalização pré-validação `coerceRawVisionPayload`)
 
 #### 3. Migrações, Seed, Testes e Execução
 ```powershell

@@ -7,7 +7,7 @@ import {
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle as drizzlePg, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { drizzle as drizzlePglite, type PgliteDatabase } from 'drizzle-orm/pglite';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { DEFAULT_MAPPINGS, SEED_STUDENT } from '@volumetric/shared';
@@ -59,16 +59,20 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   async runMigrations(): Promise<void> {
-    const localMigrationPath = resolve(__dirname, 'migrations', '0001_initial_schema.sql');
-    const sourceMigrationPath = resolve(
-      __dirname,
-      '../../src/database/migrations/0001_initial_schema.sql',
-    );
-    const migrationPath = existsSync(localMigrationPath)
-      ? localMigrationPath
-      : sourceMigrationPath;
-    const sqlText = readFileSync(migrationPath, 'utf-8');
-    await this.executeRawSql(sqlText);
+    const localMigrationsDir = resolve(__dirname, 'migrations');
+    const sourceMigrationsDir = resolve(__dirname, '../../src/database/migrations');
+    const migrationsDir = existsSync(localMigrationsDir)
+      ? localMigrationsDir
+      : sourceMigrationsDir;
+
+    const sqlFiles = readdirSync(migrationsDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+
+    for (const file of sqlFiles) {
+      const sqlText = readFileSync(resolve(migrationsDir, file), 'utf-8');
+      await this.executeRawSql(sqlText);
+    }
   }
 
   async seedDefaults(includeDemoStudent = false): Promise<void> {

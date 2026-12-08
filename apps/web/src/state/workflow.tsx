@@ -1,5 +1,11 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
-import type { DraftExercise, StudentSummary } from '../api/client';
+import type {
+  AiProviderType,
+  DraftExercise,
+  ExtractionMode,
+  StudentSummary,
+  WorkoutCycleDefinition,
+} from '../api/client';
 
 export type WorkflowStep = 1 | 2 | 3 | 4;
 
@@ -20,9 +26,14 @@ export interface DraftWorkoutState {
   splitLabel: string;
   cycleReference: string;
   fromAI: boolean;
+  provider?: AiProviderType;
+  model?: string;
+  extractionMode?: ExtractionMode;
+  durationMs?: number;
   structureImageKey: string | null;
   executionImageKey: string | null;
   rawAiResponse: Record<string, unknown> | null;
+  cycles?: WorkoutCycleDefinition[];
   exercises: DraftExercise[];
 }
 

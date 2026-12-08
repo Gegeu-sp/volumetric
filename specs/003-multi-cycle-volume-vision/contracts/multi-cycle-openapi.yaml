@@ -1,0 +1,59 @@
+openapi: 3.1.0
+info:
+  title: VoluMetric API — Multi-Cycle Volume & Resilient Vision Extensions
+  version: 1.2.0
+  description: Extensões aditivas e retrocompatíveis ao contrato OpenAPI do VoluMetric para leitura multi-ciclo da Imagem 2 e cálculo acumulado.
+paths:
+  /api/v1/transcriptions/analyze:
+    post:
+      summary: Analisa Imagem 1 + Imagem 2 com regra de ciclo (incluindo 'all') e retorna rascunho multi-ciclo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [studentId, cycleRule]
+              properties:
+                studentId:
+                  type: string
+                  format: uuid
+                provider:
+                  type: string
+                  enum: [cloud, local]
+                localModel:
+                  type: string
+                  nullable: true
+                structureImageKey:
+                  type: string
+                  nullable: true
+                executionImageKey:
+                  type: string
+                  nullable: true
+                rawStructureText:
+                  type: string
+                  nullable: true
+                rawExecutionText:
+                  type: string
+                  nullable: true
+                cycleRule:
+                  type: string
+                  enum: [all, header, ciclo1, ciclo2, ciclo3, ciclo4, ciclo5, ciclo6]
+                ignoreWarmup:
+                  type: boolean
+                  default: true
+      responses:
+        '200':
+          description: Rascunho transcrito pronto para Revisão Obrigatória (inclui `cycles` e `exercises[].cycles`)
+  /api/v1/students/{studentId}/sessions:
+    post:
+      summary: Salva sessão revisada (ciclo único legado ou multi-ciclo) com cálculo acumulado determinístico
+      responses:
+        '201':
+          description: Sessão salva com `cycleCount`, `cycles`, `exercises[].cycles` e `metrics.cycleSummaries`
+  /api/v1/sessions/{sessionId}:
+    get:
+      summary: Retorna detalhe da sessão com métricas acumuladas e por ciclo
+      responses:
+        '200':
+          description: Detalhe completo da sessão

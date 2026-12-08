@@ -123,4 +123,36 @@ describe('calculateWorkoutMetrics', () => {
     expect(summary).toContain('Tonelagem Total: 900 kg');
     expect(summary).toContain('- Dorsais: 3 séries | 36 reps | 900 kg');
   });
+
+  it('acumula volume determinístico de todos os ciclos incluídos e responde à exclusão de ciclo', () => {
+    const cycles = [
+      { cycleNumber: 1, label: 'Ciclo 1 (3x8)', includeInVolume: true },
+      { cycleNumber: 2, label: 'Ciclo 2 (3x10)', includeInVolume: true },
+      { cycleNumber: 3, label: 'Ciclo 3 (4x12)', includeInVolume: false },
+    ];
+
+    const metrics = calculateWorkoutMetrics(
+      [
+        {
+          muscleGroup: 'Dorsais',
+          includeInVolume: true,
+          sets: 3,
+          repsPerSet: 10,
+          loadKg: 25,
+          cycles: [
+            { cycleNumber: 1, sets: 3, repsPerSet: 8, loadKg: 20 },
+            { cycleNumber: 2, sets: 3, repsPerSet: 10, loadKg: 25 },
+            { cycleNumber: 3, sets: 4, repsPerSet: 12, loadKg: 30 },
+          ],
+        },
+      ],
+      cycles,
+    );
+
+    expect(metrics.totalSets).toBe(6);
+    expect(metrics.totalReps).toBe(24 + 30);
+    expect(metrics.totalTonnage).toBe(24 * 20 + 30 * 25);
+    expect(metrics.cycleCount).toBe(2);
+    expect(metrics.cycleSummaries).toHaveLength(3);
+  });
 });
